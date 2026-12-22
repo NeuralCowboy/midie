@@ -189,9 +189,25 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
       return { content: "上面是这座博物馆的深度卡片 ✨ 文物故事、推荐路线和实用提示都在里面。想把它排进行程，告诉我城市和天数就好。" };
     if (tn === "search_knowledge")
       return { content: "根据我的知识库：\n\n" + last.content.replace(/【|】/g, "").slice(0, 600) };
+    if (tn === "show_photos")
+      return { content: "照片卡片在上面 📷 配置大模型后，我可以结合照片为你详细讲解每一张的细节。" };
+    if (tn === "query_transport")
+      return { content: "车次卡片在上面 🚄 数据来自 12306 官网实时余票。挑好车次告诉我，我可以顺路把它排进行程。" };
     return { content: DEMO_TOOL_SUMMARY };
   }
   const q = (last?.content || "").toLowerCase();
+  // 城际交通问题 → 优先走车次工具（demo 模式同样打真实 12306 接口）
+  if (
+    tools?.some((t) => t.name === "query_transport") &&
+    /车次|高铁|火车|机票|航班|客运|汽车|怎么去|如何到|怎样到/.test(q)
+  ) {
+    const CITIES = ["北京", "上海", "广州", "武汉", "西安", "长沙", "苏州", "杭州", "成都", "重庆", "南京", "天津", "郑州"];
+    const found = CITIES.filter((c) => q.includes(c));
+    return {
+      content: "",
+      toolCall: { id: "demo_tc_4", name: "query_transport", args: { from: found[0] || "北京", to: found[1] || "上海" } },
+    };
+  }
   // 联网检索到了新城市资料（chat 路由注入）→ 演示模式也基于检索结果回答
   const webSys = messages.find((m) => m.role === "system" && m.content.includes("【联网检索】"));
   if (webSys) {

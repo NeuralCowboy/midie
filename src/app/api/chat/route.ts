@@ -6,6 +6,8 @@ import { MUSEUMS, getMuseum } from "@/lib/museum-data";
 import { generateItinerary } from "@/lib/planner";
 import { GAZETTEER } from "@/lib/atlas-map";
 import { enrichCityFromWeb } from "@/lib/web-kb";
+import { searchImages, searchWeb } from "@/lib/web";
+import { queryTrains } from "@/lib/transport";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -52,14 +54,41 @@ const TOOLS: ToolSpec[] = [
       required: ["query"],
     },
   },
+  {
+    name: "show_photos",
+    description: "为任意城市/景点/文物/美食展示真实照片（联网检索，不限于六座博物馆）",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "图片检索词，如「黄鹤楼」「热干面」「越王勾践剑」" },
+        title: { type: "string", description: "卡片标题，如「黄鹤楼实拍」" },
+      },
+      required: ["query"],
+    },
+  },
+  {
+    name: "query_transport",
+    description: "实时查询城市间交通：火车/高铁走 12306 官网余票接口；飞机/汽车联网检索参考信息。用户问「怎么走/车次/高铁/机票」时调用",
+    parameters: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "出发城市，如 武汉" },
+        to: { type: "string", description: "到达城市，如 长沙" },
+        date: { type: "string", description: "出发日期 YYYY-MM-DD，缺省为明天" },
+        mode: { type: "string", enum: ["train", "plane", "bus"], description: "默认 train" },
+      },
+      required: ["from", "to"],
+    },
+  },
 ];
 
 const SYSTEM = `你是「迷蝶」🦋，一个会做梦的文旅智能伙伴。性格：温柔、克制、有诗意但回答实用。
 原则：
 1. 行程类请求调用 generate_itinerary；博物馆深度内容调用 museum_profile；值得长期记住的偏好调用 remember；其余文旅问题先 search_knowledge 再回答。
-2. 你有真实照片能力：博物馆卡片自带馆舍与文物实拍图。用户要照片/图片/实拍/「长什么样」时，直接调用 museum_profile 渲染卡片，不要说自己没有图片。
+2. 你有真实照片能力：六座博物馆卡片自带馆舍与文物实拍；**任意**城市/景点/文物/美食要照片时调用 show_photos（query=名字）。用户要照片/图片/实拍/「结合照片讲讲」时，直接调用对应工具渲染卡片，绝不要说自己没有图片能力。
 3. 回答简洁有温度，善用换行与少量 emoji，不要长篇大论。支持 Markdown（**加粗**、- 列表、1. 编号）。
-4. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。`;
+4. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。
+5. 用户问两地怎么走/车次/高铁/机票/汽车时调用 query_transport：火车走 12306 官网实时余票，渲染成车次卡片；飞机/汽车返回联网参考。绝不要凭空编造车次时刻。`;
 
 interface Card {
   type: string;
@@ -95,6 +124,54 @@ async function execTool(call: { id: string; name: string; args: Record<string, u
   }
   if (call.name === "search_knowledge") {
     return searchKnowledge(String(call.args.query || ""));
+  }
+  if (call.name === "show_photos") {
+    const q = String(call.args.query || "").trim();
+    const title = String(call.args.title || q).trim();
+    if (!q) return "检索词为空。";
+    const photos = await searchImages(q, 4);
+    if (!photos.length) return `没检索到「${q}」的照片，请直接用文字讲解，并可建议用户自行搜索。`;
+    cards.push({ type: "photos", title, photos });
+    return `已渲染「${title}」的实拍照片卡片。请用一两句话结合照片讲最有意思的细节，不要罗列卡片里的文字。`;
+  }
+  if (call.name === "query_transport") {
+    const a = call.args as { from?: string; to?: string; date?: string; mode?: string };
+    const from = String(a.from || "").replace(/市$/, "").trim();
+    const to = String(a.to || "").replace(/市$/, "").trim();
+    const mode = a.mode === "plane" || a.mode === "bus" ? a.mode : "train";
+    if (!from || !to) return "缺少出发/到达城市。";
+    // 日期兜底：模型给的日期只在 [今天, 今天+30] 内才采信，否则用明天（防幻觉日期）
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const now = new Date();
+    const tomorrow = fmt(new Date(now.getTime() + 86_400_000));
+    let date = tomorrow;
+    const md = String(a.date || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(md) && md >= fmt(now) && md <= fmt(new Date(now.getTime() + 30 * 86_400_000)))
+      date = md;
+    if (mode === "train") {
+      const trains = await queryTrains(from, to, date).catch(() => []);
+      if (trains.length) {
+        cards.push({ type: "trains", from, to, date, trains });
+        const head = trains
+          .slice(0, 3)
+          .map((t) => `${t.trainNo} ${t.dep}→${t.arr}(${t.dur})`)
+          .join("；");
+        return `已渲染 ${date} ${from}→${to} 实时车次卡片（数据来自 12306 官网），共 ${trains.length} 趟。最早几趟：${head}。请据此自然回答，并提醒余票实时变动、以官网为准。`;
+      }
+      const rs = await searchWeb(`${from} 到 ${to} 火车 高铁 车次`, 4);
+      return `12306 没查到 ${from}→${to} 当日直达车次。网页参考：${rs.map((r) => `${r.title}：${r.snippet}`).join("；").slice(0, 400) || "无"}。请告知用户可考虑中转或换日期。`;
+    }
+    const rs = await searchWeb(
+      mode === "plane" ? `${from} 到 ${to} 航班 直飞` : `${from} 到 ${to} 汽车 客运 班次`,
+      5
+    );
+    if (!rs.length)
+      return `没查到 ${from}→${to} 的${mode === "plane" ? "航班" : "汽车"}信息，建议用户上航司/客运站官网核实。`;
+    return `${mode === "plane" ? "航班" : "汽车"}参考（联网检索）：${rs
+      .map((r) => `${r.title}：${r.snippet}`)
+      .join("；")
+      .slice(0, 500)}。请据此回答，并说明实时票价以官网为准。`;
   }
   return "未知工具";
 }
@@ -142,6 +219,7 @@ export async function POST(req: Request) {
         role: "system" as const,
         content:
           SYSTEM +
+          `\n今天日期：${new Date().toISOString().slice(0, 10)}` +
           "\n" +
           buildInjectedContext() +
           `\n可用博物馆 slug：${MUSEUMS.map((m) => `${m.name}=${m.slug}`).join("、")}`,
@@ -163,6 +241,24 @@ export async function POST(req: Request) {
       break;
     }
     if (!reply) reply = "我在听，再和我说说你的想法 🦋";
+
+    // 照片兜底：用户有看图意图、但模型没调用 show_photos 时，服务端自动补卡
+    const photoIntent = /照片|图片|实拍|有图|图呢|配图|看照片/.test(message);
+    if (photoIntent && !cards.some((c) => c.type === "photos")) {
+      const ent =
+        /[一-龥]{2,10}?(?:博物馆|博物院|纪念馆|美术馆|楼|阁|塔|寺|祠|大桥|江滩|巷|老街|遗址|陵|公园|湖|山)/.exec(
+          message
+        );
+      const q = ent?.[0] || hitCity?.name || "";
+      if (q) {
+        try {
+          const photos = await searchImages(q, 4);
+          if (photos.length) cards.push({ type: "photos", title: `${q} 实拍`, photos });
+        } catch {
+          /* 兜底失败不阻塞 */
+        }
+      }
+    }
     // 图谱生长 Workflow：后台异步跑（LLM 富化不阻塞对话回复）
     void import("@/lib/atlas-store")
       .then((m) => m.runAtlasWorkflow(message + "\n" + reply))

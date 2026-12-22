@@ -152,6 +152,39 @@ body {
 .md strong { color: #22315a; }
 .md code { background: rgba(43, 76, 155, .09); border-radius: 4px; padding: 1px 6px; font-size: .9em; }
 .md a { color: var(--cobalt); text-decoration: underline; text-underline-offset: 3px; }
+
+/* 联网实拍照片卡片 */
+.photos-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+.photos-grid figure { margin: 0; }
+.photos-grid img {
+  width: 100%; height: 140px; object-fit: cover; border-radius: 12px; display: block;
+  border: 1px solid var(--border); background: #f2f5fb;
+}
+.photos-grid figcaption {
+  font-size: 11.5px; color: var(--text-faint); margin-top: 4px; line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+@media (max-width: 560px) { .photos-grid { grid-template-columns: 1fr; } }
+
+/* 12306 实时车次卡片 */
+.trains-card h3 .tdate { font-size: 11px; font-weight: 400; color: var(--text-faint); margin-left: 6px; }
+.trains-rows { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.train-row {
+  display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+  background: rgba(43, 76, 155, .05); border: 1px solid var(--border); border-radius: 10px;
+  font-size: 12.5px; color: #2a3550; flex-wrap: wrap;
+}
+.tno { color: var(--cobalt); font-size: 13px; min-width: 52px; }
+.ttime { flex: 1; min-width: 150px; }
+.tdur { color: var(--text-faint); }
+.tseats { display: flex; gap: 4px; flex-wrap: wrap; }
+.tseats i {
+  font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 6px;
+  background: rgba(38, 132, 90, .12); color: #26845a;
+}
+.tseats i.nost { background: rgba(150, 120, 40, .12); color: #967828; }
+.tempty { color: var(--text-faint); font-size: 12.5px; margin: 8px 0 0; }
+.tnote { font-size: 10.5px; color: var(--text-faint); margin-top: 8px; }
 .caret { display: inline-block; width: 7px; height: 15px; background: var(--cobalt); vertical-align: -2px; margin-left: 3px; animation: blink .8s steps(1) infinite; border-radius: 2px; }
 @keyframes blink { 50% { opacity: 0; } }
 

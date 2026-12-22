@@ -179,10 +179,100 @@ export interface ChatCard {
   [k: string]: unknown;
 }
 
+/** 联网实拍照片卡片（任意实体） */
+export function PhotosCard({ title, photos }: { title: string; photos: { url: string; title?: string }[] }) {
+  return (
+    <div className="card photos-card">
+      <h3>📷 {title}</h3>
+      <div className="photos-grid">
+        {photos.map((p, i) => (
+          <figure key={i}>
+            <img
+              src={p.url}
+              alt={p.title || title}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={(e) => ((e.target as HTMLImageElement).parentElement!.style.display = "none")}
+            />
+            {p.title && <figcaption>{p.title}</figcaption>}
+          </figure>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface TrainT {
+  trainNo: string;
+  from: string;
+  to: string;
+  dep: string;
+  arr: string;
+  dur: string;
+  buy: boolean;
+  seats: { label: string; val: string }[];
+}
+
+/** 实时车次卡片（数据来自 12306 官网余票接口） */
+export function TrainsCard({
+  from,
+  to,
+  date,
+  trains,
+}: {
+  from: string;
+  to: string;
+  date: string;
+  trains: TrainT[];
+}) {
+  return (
+    <div className="card trains-card">
+      <h3>
+        🚄 {from} → {to} <span className="tdate">{date} · 12306 实时</span>
+      </h3>
+      {trains.length ? (
+        <div className="trains-rows">
+          {trains.map((t) => (
+            <div className="train-row" key={t.trainNo}>
+              <b className="tno">{t.trainNo}</b>
+              <span className="ttime">
+                {t.dep} {t.from} → {t.arr} {t.to}
+              </span>
+              <span className="tdur">{t.dur}</span>
+              <span className="tseats">
+                {t.seats.slice(0, 4).map((s) => (
+                  <i key={s.label}>
+                    {s.label} {s.val}
+                  </i>
+                ))}
+                {!t.seats.length && <i className="nost">候补</i>}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="tempty">没查到直达车次，可以换个日期或考虑中转/飞机/汽车。</p>
+      )}
+      <div className="tnote">余票实时变动，购票前以 12306 官网为准。</div>
+    </div>
+  );
+}
+
 export function CardView({ card }: { card: ChatCard }) {
   if (card.type === "itinerary")
     return <ItineraryCard id={String(card.id)} it={card.itinerary as Itinerary} />;
   if (card.type === "museum") return <MuseumCard m={card.museum as Museum} />;
+  if (card.type === "trains")
+    return (
+      <TrainsCard
+        from={String(card.from || "")}
+        to={String(card.to || "")}
+        date={String(card.date || "")}
+        trains={(card.trains || []) as TrainT[]}
+      />
+    );
+  if (card.type === "photos")
+    return <PhotosCard title={String(card.title || "")} photos={(card.photos || []) as { url: string; title?: string }[]} />;
   if (card.type === "memory_saved")
     return (
       <span className="mem-chip">
