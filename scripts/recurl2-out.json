@@ -1,0 +1,62 @@
+{
+  "guobo": {
+    "label": "中国国家博物馆",
+    "cands": []
+  },
+  "xiangbo": {
+    "label": "湖南博物院",
+    "cands": []
+  },
+  "suyi": {
+    "label": "素纱襌衣",
+    "cands": []
+  },
+  "bohua": {
+    "label": "马王堆T形帛画",
+    "cands": []
+  },
+  "xiangnang": {
+    "label": "葡萄花鸟纹银香囊",
+    "cands": []
+  },
+  "mise": {
+    "label": "秘色瓷莲花碗",
+    "cands": []
+  },
+  "baochuang": {
+    "label": "真珠舍利宝幢",
+    "cands": []
+  },
+  "dakeding": {
+    "label": "大克鼎",
+    "cands": []
+  },
+  "qingming": {
+    "label": "清明上河图",
+    "cands": []
+  },
+  "dayanta": {
+    "label": "大雁塔",
+    "cands": []
+  },
+  "zhuozheng": {
+    "label": "拙政园",
+    "cands": []
+  },
+  "pingjiang": {
+    "label": "平江路",
+    "cands": []
+  },
+  "shuangta": {
+    "label": "苏州双塔",
+    "cands": []
+  },
+  "taiping": {
+    "label": "长沙太平老街",
+    "cands": []
+  },
+  "m50": {
+    "label": "M50艺术区",
+    "cands": []
+  }
+}
