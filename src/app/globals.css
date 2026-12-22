@@ -152,6 +152,7 @@ body {
 .md strong { color: #22315a; }
 .md code { background: rgba(43, 76, 155, .09); border-radius: 4px; padding: 1px 6px; font-size: .9em; }
 .md a { color: var(--cobalt); text-decoration: underline; text-underline-offset: 3px; }
+.md-quote { border-left: 3px solid var(--border); padding-left: 10px; color: var(--text-faint); margin: 4px 0; }
 
 /* 联网实拍照片卡片 */
 .photos-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }

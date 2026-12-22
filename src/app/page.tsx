@@ -45,8 +45,29 @@ function inlineMd(s: string): React.ReactNode[] {
 function MdText({ text }: { text: string }) {
   return (
     <div className="md">
-      {text.split("\n").map((ln, i) => {
+      {text.split("\n").map((raw, i) => {
+        let ln = raw.trimEnd();
         if (!ln.trim()) return <div key={i} className="md-gap" />;
+        // 净化残留 Markdown：分隔线、表格分隔行、表格行、引用
+        if (/^[-—*·]{3,}$/.test(ln.trim())) return <div key={i} className="md-gap" />;
+        if (/^[\s|:-]+$/.test(ln) && ln.includes("|")) return null;
+        let isQuote = false;
+        if (ln.startsWith(">")) {
+          isQuote = true;
+          ln = ln.replace(/^>\s?/, "");
+        }
+        if (ln.startsWith("|")) {
+          const cells = ln
+            .replace(/^\||\|$/g, "")
+            .split("|")
+            .map((c) => c.trim())
+            .filter(Boolean);
+          return (
+            <div key={i} className="md-p">
+              {inlineMd(cells.join(" · "))}
+            </div>
+          );
+        }
         const bullet = ln.match(/^\s*[-·•]\s+(.*)/);
         const num = ln.match(/^\s*(\d+)[.、．]\s*(.*)/);
         const head = ln.match(/^#{1,4}\s+(.*)/);
@@ -54,6 +75,12 @@ function MdText({ text }: { text: string }) {
           return (
             <div key={i} className="md-head">
               {inlineMd(head[1])}
+            </div>
+          );
+        if (isQuote)
+          return (
+            <div key={i} className="md-quote">
+              {inlineMd(ln)}
             </div>
           );
         if (bullet)
