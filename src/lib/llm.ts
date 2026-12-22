@@ -18,20 +18,25 @@ export interface LlmResult {
   toolCall?: { id: string; name: string; args: Record<string, unknown> };
 }
 
+/** 本地/内网端点（http://）通常无需鉴权（vLLM/Ollama 等） */
+function needsKey(s: { provider: string; baseUrl: string }): boolean {
+  return !(s.provider !== "anthropic" && /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|.*\.local)(:\d+)?/.test(s.baseUrl));
+}
+
 /** 统一 LLM 入口：demo / openai 兼容 / anthropic */
 export async function chat(
   messages: ChatMsg[],
   opts: { tools?: ToolSpec[]; temperature?: number; maxTokens?: number } = {}
 ): Promise<LlmResult> {
   const s = getSettings();
-  if (s.provider === "demo" || !s.apiKey) return demoChat(messages, opts.tools);
+  if (s.provider === "demo" || (!s.apiKey && needsKey(s))) return demoChat(messages, opts.tools);
   if (s.provider === "anthropic") return anthropicChat(messages, opts);
   return openaiChat(messages, opts);
 }
 
 export function isConfigured(): boolean {
   const s = getSettings();
-  return s.provider !== "demo" && !!s.apiKey;
+  return s.provider !== "demo" && (!!s.apiKey || !needsKey(s));
 }
 
 // ---------- OpenAI 兼容 ----------
@@ -67,9 +72,11 @@ async function openaiChat(
     }));
     body.tool_choice = "auto";
   }
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (s.apiKey) headers.Authorization = `Bearer ${s.apiKey}`;
   const r = await fetch(s.baseUrl.replace(/\/$/, "") + "/chat/completions", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.apiKey}` },
+    headers,
     body: JSON.stringify(body),
   });
   if (!r.ok) throw new Error(`LLM 请求失败 (HTTP ${r.status}): ${(await r.text()).slice(0, 200)}`);
