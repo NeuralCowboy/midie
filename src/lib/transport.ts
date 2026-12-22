@@ -15,7 +15,32 @@ export interface TrainRow {
   dur: string;
   buy: boolean; // 是否可直接购票（否则候补）
   seats: { label: string; val: string }[];
+  prices?: { label: string; price: string }[]; // 各席别票价（元）
+  /** 价格接口所需的内部字段 */
+  trainKey?: string;
+  fromNo?: string;
+  toNo?: string;
+  seatTypes?: string;
 }
+
+/** 12306 价格接口的席别码 → 中文名；响应键带 A 前缀（A3=硬卧），查表前剥掉 */
+const PRICE_LABEL: Record<string, string> = {
+  "9": "商务",
+  P: "特等",
+  M: "一等",
+  O: "二等",
+  D: "优选一等",
+  MIN: "优选一等",
+  "6": "高软",
+  A: "高动",
+  I: "一等卧",
+  J: "二等卧",
+  "4": "软卧",
+  "3": "硬卧",
+  "2": "软座",
+  "1": "硬座",
+  WZ: "无座",
+};
 
 /** 12306 官方前端 JS 的座位位置映射（queryLeftTicket_end_js.js） */
 const SEAT_FIELDS: [number, string][] = [
@@ -101,8 +126,58 @@ export async function queryTrains(fromCity: string, toCity: string, date: string
       dur: f[10],
       buy: f[11] === "Y",
       seats,
+      trainKey: f[2],
+      fromNo: f[16],
+      toNo: f[17],
+      seatTypes: f[35] || "",
     });
-    if (out.length >= 12) break;
+    if (out.length >= 40) break;
   }
-  return out;
+  // 接口按发车时间排序，凌晨车排前面；全取会淹没白天高铁 → 白天留 10 趟 + 凌晨留 4 趟，再按时间排序
+  const byDep = (a: TrainRow, b: TrainRow) => a.dep.localeCompare(b.dep);
+  const day = out.filter((t) => t.dep >= "05:00").sort(byDep);
+  const night = out.filter((t) => t.dep < "05:00").sort(byDep);
+  const picked = [...day.slice(0, 10), ...night.slice(0, 4)].sort(byDep);
+  // 票价：queryTicketPrice 官方接口，并发查、单趟限时，失败静默跳过
+  const priced = await Promise.all(
+    picked.map(async (t) => {
+      if (!t.trainKey || !t.seatTypes) return t;
+      try {
+        const r = await fetch(
+          `https://kyfw.12306.cn/otn/leftTicket/queryTicketPrice?train_no=${t.trainKey}` +
+            `&from_station_no=${t.fromNo}&to_station_no=${t.toNo}&seat_types=${t.seatTypes}&train_date=${date}`,
+          {
+            headers: { "User-Agent": UA, Cookie: cookie, Referer: "https://kyfw.12306.cn/otn/leftTicket/init" },
+            signal: AbortSignal.timeout(8_000),
+          }
+        );
+        if (!r.ok) return t;
+        const j2 = (await r.json()) as { data?: Record<string, unknown> };
+        const data = j2.data || {};
+        const prices: { label: string; price: string }[] = [];
+        const seen = new Set<string>();
+        const add = (label: string, price: string) => {
+          if (label && price && !seen.has(label)) {
+            seen.add(label);
+            prices.push({ label, price });
+          }
+        };
+        for (const [k, v] of Object.entries(data)) {
+          if (k === "OT" || k === "train_no") continue;
+          if (typeof v === "string" && v.startsWith("¥")) add(PRICE_LABEL[k.replace(/^A/, "")] || "", v.slice(1));
+        }
+        // OT 数组带完整中文标签（如「优选一等座: ¥372.0」）
+        if (Array.isArray(data.OT))
+          for (const s of data.OT) {
+            const m = /^(.+?)[:：]\s*¥([\d.]+)$/.exec(String(s));
+            if (m) add(m[1].trim(), m[2]);
+          }
+        prices.sort((a, b) => Number(a.price) - Number(b.price));
+        return prices.length ? { ...t, prices } : t;
+      } catch {
+        return t;
+      }
+    })
+  );
+  return priced;
 }

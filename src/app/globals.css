@@ -183,6 +183,7 @@ body {
   background: rgba(38, 132, 90, .12); color: #26845a;
 }
 .tseats i.nost { background: rgba(150, 120, 40, .12); color: #967828; }
+.tseats i.price { background: rgba(43, 76, 155, .1); color: var(--cobalt); font-weight: 600; }
 .tempty { color: var(--text-faint); font-size: 12.5px; margin: 8px 0 0; }
 .tnote { font-size: 10.5px; color: var(--text-faint); margin-top: 8px; }
 .caret { display: inline-block; width: 7px; height: 15px; background: var(--cobalt); vertical-align: -2px; margin-left: 3px; animation: blink .8s steps(1) infinite; border-radius: 2px; }

@@ -88,7 +88,8 @@ const SYSTEM = `你是「迷蝶」🦋，一个会做梦的文旅智能伙伴。
 2. 你有真实照片能力：六座博物馆卡片自带馆舍与文物实拍；**任意**城市/景点/文物/美食要照片时调用 show_photos（query=名字）。用户要照片/图片/实拍/「结合照片讲讲」时，直接调用对应工具渲染卡片，绝不要说自己没有图片能力。
 3. 回答简洁有温度，善用换行与少量 emoji，不要长篇大论。支持 Markdown（**加粗**、- 列表、1. 编号）。
 4. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。
-5. 用户问两地怎么走/车次/高铁/机票/汽车时调用 query_transport：火车走 12306 官网实时余票，渲染成车次卡片；飞机/汽车返回联网参考。绝不要凭空编造车次时刻。`;
+5. 用户问两地怎么走/车次/高铁/机票/汽车时调用 query_transport：火车走 12306 官网实时余票+票价，渲染成车次卡片；飞机/汽车返回联网参考。绝不要凭空编造车次时刻与票价。
+6. 用户给出安排（如「上午到/预算 X 元/几点前出发/想省钱」）时，基于车次卡片的时刻与 prices 字段挑最合适的 1-2 趟并说明理由；需要多段路线时分别调用 query_transport 再组合成完整行程。`;
 
 interface Card {
   type: string;
@@ -153,11 +154,13 @@ async function execTool(call: { id: string; name: string; args: Record<string, u
       const trains = await queryTrains(from, to, date).catch(() => []);
       if (trains.length) {
         cards.push({ type: "trains", from, to, date, trains });
-        const head = trains
-          .slice(0, 3)
-          .map((t) => `${t.trainNo} ${t.dep}→${t.arr}(${t.dur})`)
+        const digest = trains
+          .map(
+            (t) =>
+              `${t.trainNo} ${t.dep}→${t.arr} ${t.prices?.slice(0, 3).map((p) => `${p.label}¥${p.price}`).join(" ") || "无价"}`
+          )
           .join("；");
-        return `已渲染 ${date} ${from}→${to} 实时车次卡片（数据来自 12306 官网），共 ${trains.length} 趟。最早几趟：${head}。请据此自然回答，并提醒余票实时变动、以官网为准。`;
+        return `已渲染 ${date} ${from}→${to} 实时车次卡片（12306 官网），共 ${trains.length} 趟。完整车次数据（时刻+各席别票价）：${digest}。若用户给了时间/预算/偏好约束，请从中挑出最合适的 1-2 趟，引用具体车次号与票价并说明理由；提醒余票与票价实时变动、以官网为准。`;
       }
       const rs = await searchWeb(`${from} 到 ${to} 火车 高铁 车次`, 4);
       return `12306 没查到 ${from}→${to} 当日直达车次。网页参考：${rs.map((r) => `${r.title}：${r.snippet}`).join("；").slice(0, 400) || "无"}。请告知用户可考虑中转或换日期。`;

@@ -211,6 +211,7 @@ interface TrainT {
   dur: string;
   buy: boolean;
   seats: { label: string; val: string }[];
+  prices?: { label: string; price: string }[];
 }
 
 /** 实时车次卡片（数据来自 12306 官网余票接口） */
@@ -240,12 +241,17 @@ export function TrainsCard({
               </span>
               <span className="tdur">{t.dur}</span>
               <span className="tseats">
-                {t.seats.slice(0, 4).map((s) => (
+                {t.seats.slice(0, 3).map((s) => (
                   <i key={s.label}>
                     {s.label} {s.val}
                   </i>
                 ))}
                 {!t.seats.length && <i className="nost">候补</i>}
+                {t.prices?.slice(0, 3).map((p) => (
+                  <i className="price" key={p.label}>
+                    {p.label} ¥{p.price}
+                  </i>
+                ))}
               </span>
             </div>
           ))}
