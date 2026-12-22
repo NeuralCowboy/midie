@@ -4,6 +4,8 @@ import { chat, type ChatMsg, type ToolSpec } from "@/lib/llm";
 import { addNote, buildInjectedContext, searchKnowledge } from "@/lib/memory";
 import { MUSEUMS, getMuseum } from "@/lib/museum-data";
 import { generateItinerary } from "@/lib/planner";
+import { GAZETTEER } from "@/lib/atlas-map";
+import { enrichCityFromWeb } from "@/lib/web-kb";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -55,8 +57,9 @@ const TOOLS: ToolSpec[] = [
 const SYSTEM = `你是「迷蝶」🦋，一个会做梦的文旅智能伙伴。性格：温柔、克制、有诗意但回答实用。
 原则：
 1. 行程类请求调用 generate_itinerary；博物馆深度内容调用 museum_profile；值得长期记住的偏好调用 remember；其余文旅问题先 search_knowledge 再回答。
-2. 回答简洁有温度，善用换行与少量 emoji，不要长篇大论。
-3. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。`;
+2. 你有真实照片能力：博物馆卡片自带馆舍与文物实拍图。用户要照片/图片/实拍/「长什么样」时，直接调用 museum_profile 渲染卡片，不要说自己没有图片。
+3. 回答简洁有温度，善用换行与少量 emoji，不要长篇大论。支持 Markdown（**加粗**、- 列表、1. 编号）。
+4. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。`;
 
 interface Card {
   type: string;
@@ -114,6 +117,26 @@ export async function POST(req: Request) {
     hist.reverse();
 
     const cards: Card[] = [];
+    // 联网知识补全：问到未覆盖的城市 → 检索 → 入知识库 + 图谱（限时，失败不阻塞）
+    const hitCity = GAZETTEER.find((g) => message.includes(g.name));
+    let webNote = "";
+    if (hitCity) {
+      try {
+        const snippets = await Promise.race([
+          enrichCityFromWeb(hitCity.id),
+          new Promise<null>((res) => setTimeout(() => res(null), 15_000)),
+        ]);
+        if (snippets?.length) {
+          webNote =
+            `【联网检索】${hitCity.name}\n` +
+            snippets.map((s) => "- " + s).join("\n") +
+            `\n以上是刚检索到并已并入知识库的最新资料，请据此回答关于${hitCity.name}的问题，语气自然，不必声明检索过程。`;
+        }
+      } catch {
+        /* 检索失败不阻塞对话 */
+      }
+    }
+
     const msgs: ChatMsg[] = [
       {
         role: "system" as const,
@@ -125,6 +148,7 @@ export async function POST(req: Request) {
       },
       ...hist.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
     ];
+    if (webNote) msgs.push({ role: "system", content: webNote });
 
     let reply = "";
     for (let i = 0; i < 4; i++) {

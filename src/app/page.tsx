@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Butterfly } from "@/components/Butterfly";
 import { CardView, type ChatCard } from "@/components/Cards";
 import { toast } from "@/components/toast";
@@ -9,6 +9,71 @@ interface Msg {
   role: "user" | "assistant";
   content: string;
   cards?: ChatCard[];
+}
+
+/* ---------- 轻量 Markdown 渲染（加粗/斜体/行内码/链接/列表/标题，无 HTML 注入） ---------- */
+
+function inlineMd(s: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+  let last = 0;
+  let k = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    const t = m[0];
+    if (t.startsWith("**")) out.push(<strong key={k++}>{t.slice(2, -2)}</strong>);
+    else if (t.startsWith("`")) out.push(<code key={k++}>{t.slice(1, -1)}</code>);
+    else if (t.startsWith("[")) {
+      const lm = t.match(/\[([^\]]+)\]\(([^)]+)\)/);
+      out.push(
+        lm ? (
+          <a key={k++} href={lm[2]} target="_blank" rel="noreferrer">
+            {lm[1]}
+          </a>
+        ) : (
+          t
+        )
+      );
+    } else out.push(<em key={k++}>{t.slice(1, -1)}</em>);
+    last = m.index + t.length;
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
+function MdText({ text }: { text: string }) {
+  return (
+    <div className="md">
+      {text.split("\n").map((ln, i) => {
+        if (!ln.trim()) return <div key={i} className="md-gap" />;
+        const bullet = ln.match(/^\s*[-·•]\s+(.*)/);
+        const num = ln.match(/^\s*(\d+)[.、．]\s*(.*)/);
+        const head = ln.match(/^#{1,4}\s+(.*)/);
+        if (head)
+          return (
+            <div key={i} className="md-head">
+              {inlineMd(head[1])}
+            </div>
+          );
+        if (bullet)
+          return (
+            <div key={i} className="md-li">
+              <span className="md-dot">◆</span>
+              <span>{inlineMd(bullet[1])}</span>
+            </div>
+          );
+        if (num)
+          return (
+            <div key={i} className="md-li">
+              <span className="md-num">{num[1]}.</span>
+              <span>{inlineMd(num[2])}</span>
+            </div>
+          );
+        return <div key={i} className="md-p">{inlineMd(ln)}</div>;
+      })}
+    </div>
+  );
 }
 
 const SUGGESTIONS = [
@@ -37,7 +102,7 @@ function Typewriter({ text }: { text: string }) {
   const done = n >= text.length;
   return (
     <>
-      {text.slice(0, n)}
+      <MdText text={text.slice(0, n)} />
       {!done && <span className="caret" />}
     </>
   );

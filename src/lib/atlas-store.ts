@@ -76,6 +76,9 @@ function inferType(name: string): NodeType {
   return "spot";
 }
 
+/** 虚词黑名单：含这些字的候选是碎句不是实体 */
+const STOP = /[的和与及或是在了吗呢吧啊我你他她它您们都不很就也还这那有去想要看推荐可以]/;
+
 /** 从文本中发现候选实体：城市前缀实体 + 博物馆/文物后缀实体 */
 function discover(text: string): { name: string; city?: string }[] {
   const out: { name: string; city?: string }[] = [];
@@ -84,22 +87,18 @@ function discover(text: string): { name: string; city?: string }[] {
     // 剥掉句首的「我/想/去/看看」等虚词，避免把动词短语当成实体
     const clean = name.replace(/^[我们您他她它想要去达到看参观了解搜索查]+/, "");
     if (clean.length < 3 || clean.length > 14) return;
+    if (STOP.test(clean)) return; // 含虚词 → 碎句，拒收
     if (known.has(clean) || ALIAS[clean]) return;
     if (GAZETTEER.some((g) => g.name === clean)) return; // 纯城市名不是实体
     if (out.some((o) => o.name === clean)) return;
     out.push({ name: clean, city });
   };
-  // 1) 城市前缀：沈阳故宫 / 杭州西湖 …
+  // 1) 城市前缀实体：必须截到常见实体后缀为止（"武汉玩""武汉的景点"这类碎句不成节点）
   for (const g of GAZETTEER) {
-    const re = new RegExp(g.name + "([\\u4e00-\\u9fa5]{1,8})", "g");
+    const re = new RegExp(g.name + "[\\u4e00-\\u9fa5]{0,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆|古城|古镇|湖|山|塔|寺|园|楼|阁|桥|街|巷|遗址|陵|窟|大桥|大学)", "g");
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
-      const whole = g.name + m[1];
-      // 截到常见实体后缀为止
-      const cut = whole.match(
-        new RegExp("^" + g.name + "[\\u4e00-\\u9fa5]{0,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆|古城|古镇|湖|山|塔|寺|园|楼|阁|桥|街|巷|遗址|陵|窟)")
-      );
-      add(cut ? cut[0] : whole, g.id);
+      add(m[0], g.id);
       if (out.length >= 6) return out;
     }
   }
@@ -362,16 +361,30 @@ export interface WorkflowResult {
  *  3. locate    实体落到 gazetteer 真实城市坐标（动态城市节点 + located 边）
  *  4. link      建关系边（LLM 建议 + 主题呼应 + 馆藏/出处）
  *  5. persist   写入 atlas_nodes / atlas_edges 并记录运行日志
+ * @param hints  额外候选实体（联网检索等外部来源提炼的名字，附城市提示）
  */
-export async function runAtlasWorkflow(text: string): Promise<WorkflowResult> {
+export async function runAtlasWorkflow(
+  text: string,
+  hints: { name: string; city?: string }[] = []
+): Promise<WorkflowResult> {
   const steps: WorkflowStep[] = [];
   if (!text || text.length < 2) {
     steps.push({ name: "discover", detail: "输入为空，跳过" });
     return { added: 0, edges: 0, engine: "heuristic", steps };
   }
 
-  // 1/5 discover
+  // 1/5 discover（文本启发式 + 外部 hints）
   const cands = discover(text);
+  const knownNames = new Set([...ATLAS_NODES.map((n) => n.name), ...Object.keys(ALIAS)]);
+  for (const h of hints) {
+    if (cands.length >= 8) break;
+    const clean = h.name.trim();
+    if (clean.length < 3 || clean.length > 16) continue;
+    if (STOP.test(clean) || knownNames.has(clean)) continue;
+    if (GAZETTEER.some((g) => g.name === clean)) continue;
+    if (cands.some((c) => c.name === clean)) continue;
+    cands.push({ name: clean, city: h.city });
+  }
   steps.push({
     name: "discover",
     detail: cands.length ? `发现候选实体：${cands.map((c) => c.name).join("、")}` : "未发现新实体",

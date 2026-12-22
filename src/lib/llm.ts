@@ -192,6 +192,23 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
     return { content: DEMO_TOOL_SUMMARY };
   }
   const q = (last?.content || "").toLowerCase();
+  // 联网检索到了新城市资料（chat 路由注入）→ 演示模式也基于检索结果回答
+  const webSys = messages.find((m) => m.role === "system" && m.content.includes("【联网检索】"));
+  if (webSys) {
+    const block = webSys.content.split("【联网检索】")[1] || "";
+    const cityLine = block.split("\n")[0]?.trim() || "";
+    const items = block
+      .split("\n")
+      .filter((l) => l.startsWith("- "))
+      .slice(0, 5)
+      .map((l) => l.slice(2));
+    return {
+      content:
+        `关于${cityLine}，我刚联网检索了一圈，资料已经并入我的知识库 🦋\n\n` +
+        items.map((s, i) => `${i + 1}. ${s}`).join("\n") +
+        `\n\n想让我基于这些排一份行程吗？告诉我天数就好。（演示模式基于检索摘要；配置大模型后可深度定制）`,
+    };
+  }
   const has = (name: string) => tools?.some((t) => t.name === name);
   if (has("generate_itinerary") && /规划|行程|旅行|旅游|玩|几天|[1-7一二三四五六七]\s*天|plan|trip|itinerary/i.test(q)) {
     const city = /西安|xian/.test(q) ? "西安" : /苏州|suzhou/.test(q) ? "苏州" : /长沙|changsha/.test(q) ? "长沙" : /上海|shanghai/.test(q) ? "上海" : "北京";
