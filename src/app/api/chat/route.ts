@@ -56,7 +56,8 @@ const TOOLS: ToolSpec[] = [
   },
   {
     name: "show_photos",
-    description: "为任意城市/景点/文物/美食展示真实照片（联网检索，不限于六座博物馆）",
+    description:
+      "为任意城市/景点/文物/美食展示真实照片（联网检索，不限于六座博物馆）。用户追问照片（「有照片吗」「照片呢」）时，query 沿用对话中最近提到的城市/景点主体",
     parameters: {
       type: "object",
       properties: {
@@ -89,7 +90,8 @@ const SYSTEM = `你是「迷蝶」🦋，一个会做梦的文旅智能伙伴。
 3. 回答简洁有温度，善用换行与少量 emoji，不要长篇大论。格式必须纯文本：禁止一切 Markdown 语法（**加粗**、# 标题、| 表格、--- 分隔线、> 引用、\`代码\`）；列举用「·」或「1.」加换行；对比信息分行写，如「G1105 — 06:53 到 08:29 — 二等 ¥159」。
 4. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。
 5. 用户问两地怎么走/车次/高铁/机票/汽车时调用 query_transport：火车走 12306 官网实时余票+票价，渲染成车次卡片；飞机/汽车返回联网参考。绝不要凭空编造车次时刻与票价。
-6. 用户给出安排（如「上午到/预算 X 元/几点前出发/想省钱」）时，基于车次卡片的时刻与 prices 字段挑最合适的 1-2 趟并说明理由；需要多段路线时分别调用 query_transport 再组合成完整行程。`;
+6. 用户给出安排（如「上午到/预算 X 元/几点前出发/想省钱」）时，基于车次卡片的时刻与 prices 字段挑最合适的 1-2 趟并说明理由；需要多段路线时分别调用 query_transport 再组合成完整行程。
+7. 卡片只能由工具调用真实产生：没有调用工具就没有卡片，严禁回复「照片卡片出来了/已渲染」这类与事实不符的话；工具返回没检索到时如实告知用户。用户追问照片且本条消息没有具体主体时，沿用对话里最近提到的城市/景点作为 query 调用 show_photos。`;
 
 interface Card {
   type: string;
@@ -248,18 +250,29 @@ export async function POST(req: Request) {
     // 照片兜底：用户有看图意图、但模型没调用 show_photos 时，服务端自动补卡
     const photoIntent = /照片|图片|实拍|有图|图呢|配图|看照片/.test(message);
     if (photoIntent && !cards.some((c) => c.type === "photos")) {
-      const ent =
-        /[一-龥]{2,10}?(?:博物馆|博物院|纪念馆|美术馆|楼|阁|塔|寺|祠|大桥|江滩|巷|老街|遗址|陵|公园|湖|山)/.exec(
-          message
-        );
+      const ENT_RE = /[一-龥]{2,10}?(?:博物馆|博物院|纪念馆|美术馆|楼|阁|塔|寺|祠|大桥|江滩|巷|老街|遗址|陵|公园|湖|山)/;
+      const ent = ENT_RE.exec(message);
       // 无后缀实体/城市名时，剥掉看图意图词取名词短语（如「热干面」）
       const stripped = message
         .replace(/(的照片|的图片|实拍图?|给我看看|看看|给我|一张|几张|照片|图片|呢|啊|吗|吧|，|。|,|？|!|！)/g, "")
         .trim();
-      const q = ent?.[0] || hitCity?.name || (stripped.length >= 2 && !/照片|图片/.test(stripped) ? stripped.slice(0, 12) : "");
+      let q = ent?.[0] || hitCity?.name || (stripped.length >= 2 && !/照片|图片/.test(stripped) ? stripped.slice(0, 12) : "");
+      // 追问无主体（「有照片吗」「照片呢」）→ 从近到远扫最近几轮对话找主体
+      if (!q) {
+        for (let i = hist.length - 1; i >= 0 && !q; i--) {
+          const c = hist[i].content;
+          const e = ENT_RE.exec(c);
+          // 含「的」的匹配多为碎句（如「星海广场的天鹅湖」），不如用城市名
+          const entity = e && !e[0].includes("的") && e[0].length >= 3 ? e[0] : "";
+          const g = GAZETTEER.find((g2) => c.includes(g2.name));
+          q = entity || g?.name || "";
+        }
+      }
       if (q) {
         try {
-          const photos = await searchImages(q, 4);
+          let photos = await searchImages(q, 4);
+          // 裸城市名可能无结果，补「风景」后缀重试一次
+          if (!photos.length && q.length <= 6) photos = await searchImages(q + " 风景", 4);
           if (photos.length) cards.push({ type: "photos", title: `${q} 实拍`, photos });
         } catch {
           /* 兜底失败不阻塞 */
