@@ -1,4 +1,4 @@
-/** 真实图片 URL 库 —— 由 scripts/curate-images.mjs + recurl3.mjs 验证生成，勿手改 */
+/** 真实图片 URL 库 —— 开发期一次性脚本验证生成，已人工核对，勿手改 */
 export const IMG: Record<string, string> = {
   "gugong": "https://x0.ifengimg.com/res/2022/04BDDC913CE12B461929223DC0E7DF855E69D261_size133_w1080_h565.jpeg",
   "guobo": "https://img0.baidu.com/it/u=3406653826,4165821281&fm=253&fmt=auto&app=120&f=JPEG?w=667&h=500",

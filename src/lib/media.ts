@@ -1,6 +1,6 @@
 import { IMG as IMG_URLS } from "./img-data";
 
-/** 图片库：key → 真实图片 URL（img-data.ts 为准，由 scripts/curate-images.mjs 验证生成） */
+/** 图片库：key → 真实图片 URL（开发期一次性脚本验证生成，已人工核对，勿手改） */
 export const IMG: Record<string, string> = IMG_URLS;
 
 /** 文物名 → 图片 key */
