@@ -252,7 +252,11 @@ export async function POST(req: Request) {
         /[一-龥]{2,10}?(?:博物馆|博物院|纪念馆|美术馆|楼|阁|塔|寺|祠|大桥|江滩|巷|老街|遗址|陵|公园|湖|山)/.exec(
           message
         );
-      const q = ent?.[0] || hitCity?.name || "";
+      // 无后缀实体/城市名时，剥掉看图意图词取名词短语（如「热干面」）
+      const stripped = message
+        .replace(/(的照片|的图片|实拍图?|给我看看|看看|给我|一张|几张|照片|图片|呢|啊|吗|吧|，|。|,|？|!|！)/g, "")
+        .trim();
+      const q = ent?.[0] || hitCity?.name || (stripped.length >= 2 && !/照片|图片/.test(stripped) ? stripped.slice(0, 12) : "");
       if (q) {
         try {
           const photos = await searchImages(q, 4);

@@ -30,6 +30,7 @@ function extractEntities(text: string): string[] {
   while ((m = ENT.exec(text)) && out.length < 8) {
     const name = m[0];
     if (STOP.test(name) || name.length < 3) continue;
+    if (/^(比如|前往|直达|号线|聊|目前|如果)/.test(name) || /(任何|行程|攻略|路线|规划|覆盖)/.test(name)) continue;
     if (GAZETTEER.some((g) => name === g.name || name.includes(g.name))) continue;
     if (!out.includes(name)) out.push(name);
   }

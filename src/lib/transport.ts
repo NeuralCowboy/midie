@@ -59,6 +59,10 @@ const SEAT_FIELDS: [number, string][] = [
 
 let stationCache: { name2code: Map<string, string>; code2name: Map<string, string> } | null = null;
 
+/** 票价缓存（车次+日期+区段 → 价格），10 分钟内复用，避免重复打 12306 */
+const priceCache = new Map<string, { at: number; prices: { label: string; price: string }[] }>();
+const PRICE_TTL = 10 * 60_000;
+
 async function loadStations() {
   if (stationCache) return stationCache;
   const r = await fetch("https://kyfw.12306.cn/otn/resources/js/framework/station_name.js", {
@@ -142,6 +146,11 @@ export async function queryTrains(fromCity: string, toCity: string, date: string
   const priced = await Promise.all(
     picked.map(async (t) => {
       if (!t.trainKey || !t.seatTypes) return t;
+      const ck = `${t.trainKey}|${date}|${t.fromNo}|${t.toNo}`;
+      const cached = priceCache.get(ck);
+      if (cached && Date.now() - cached.at < PRICE_TTL) {
+        return cached.prices.length ? { ...t, prices: cached.prices } : t;
+      }
       try {
         const r = await fetch(
           `https://kyfw.12306.cn/otn/leftTicket/queryTicketPrice?train_no=${t.trainKey}` +
@@ -173,6 +182,11 @@ export async function queryTrains(fromCity: string, toCity: string, date: string
             if (m) add(m[1].trim(), m[2]);
           }
         prices.sort((a, b) => Number(a.price) - Number(b.price));
+        priceCache.set(ck, { at: Date.now(), prices });
+        if (priceCache.size > 200) {
+          const oldest = [...priceCache.entries()].sort((a, b) => a[1].at - b[1].at)[0][0];
+          priceCache.delete(oldest);
+        }
         return prices.length ? { ...t, prices } : t;
       } catch {
         return t;

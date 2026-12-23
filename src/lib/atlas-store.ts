@@ -88,6 +88,8 @@ function discover(text: string): { name: string; city?: string }[] {
     const clean = name.replace(/^[我们您他她它想要去达到看参观了解搜索查]+/, "");
     if (clean.length < 3 || clean.length > 14) return;
     if (STOP.test(clean)) return; // 含虚词 → 碎句，拒收
+    if (/^(比如|前往|直达|号线|聊|目前|如果|以及|还有)/.test(clean)) return; // 连接词开头 → 碎句
+    if (/(任何|行程|攻略|路线|规划|覆盖)/.test(clean)) return; // 元词汇 → 不是实体
     if (known.has(clean) || ALIAS[clean]) return;
     if (GAZETTEER.some((g) => g.name === clean)) return; // 纯城市名不是实体
     if (out.some((o) => o.name === clean)) return;
