@@ -115,6 +115,11 @@ src/
 - LLM 裸 `fetch` 接入（OpenAI 兼容 + Anthropic Messages），无 SDK 锁定
 - 纯手写 CSS：青花瓷配色、玻璃拟态、SVG 蝴蝶动效
 
+## 📚 文档
+
+- [用户文档](docs/用户文档.md) —— 功能指南、LLM 配置、FAQ、例句收藏
+- [开发手册](docs/开发手册.md) —— 架构与数据层、图谱 Workflow、12306 对接细节、API 参考、二次开发指南
+
 ## 📄 License
 
 MIT
