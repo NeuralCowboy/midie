@@ -15,9 +15,10 @@ async function get(path) {
 }
 
 const results = [];
-function check(name, ok, detail = "") {
-  results.push({ name, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  | " + detail : ""}`);
+function check(name, ok, detail = "", soft = false) {
+  results.push({ name, ok, soft, detail });
+  const tag = soft && !ok ? "SOFT-FAIL" : ok ? "PASS" : "FAIL";
+  console.log(`${tag}  ${name}${detail ? "  | " + detail : ""}`);
 }
 
 // 1. 行程规划：西安 2 天
@@ -85,9 +86,50 @@ function check(name, ok, detail = "") {
 // 8. 设置接口
 {
   const { data } = await get("/api/settings");
-  check("设置读取", data.provider === "demo" && data.hasKey === false);
+  check("设置读取", ["demo", "openai", "anthropic"].includes(data.provider) && typeof data.hasKey === "boolean",
+    `provider=${data.provider}`);
+  check("apiKey 不出现在响应", data.apiKey === undefined, `keys=${Object.keys(data).join(",")}`);
 }
 
-const pass = results.filter((r) => r.ok).length;
-console.log(`\n${pass}/${results.length} 通过`);
-process.exit(pass === results.length ? 0 : 1);
+// 9. 纯文本输出（无 Markdown 污染）
+{
+  const { status, data } = await post("/api/chat", { message: "苏州有什么好玩的？" });
+  const rep = data.reply || "";
+  const polluted =
+    rep.includes("**") ||
+    /(^|\n)\s*\|.*\|/m.test(rep) ||
+    /(^|\n)#{1,4}\s/.test(rep) ||
+    /(^|\n)\s*---+\s*$/.test(rep);
+  check("回复无 Markdown 污染", status === 200 && !polluted, rep.slice(0, 40).replace(/\n/g, " "));
+}
+
+// 10. 实时车次（依赖 12306 公网可达 → 软断言）
+{
+  const { status, data } = await post("/api/chat", { message: "武汉到长沙明天的高铁车次" });
+  const card = data.cards?.find((c) => c.type === "trains");
+  check("车次卡片", status === 200 && (card?.trains?.length || 0) > 0, `trains=${card?.trains?.length}`, true);
+  const priced = (card?.trains || []).filter((t) => t.prices?.length).length;
+  check("车次含票价", priced > 0, `priced=${priced}/${card?.trains?.length}`, true);
+}
+
+// 11. 照片能力（依赖图床可达 → 软断言）
+{
+  const { status, data } = await post("/api/chat", { message: "给我看看黄鹤楼的照片" });
+  const card = data.cards?.find((c) => c.type === "photos");
+  check("照片卡片", status === 200 && (card?.photos?.length || 0) > 0, `photos=${card?.photos?.length}`, true);
+}
+
+// 12. 图谱吸收 Workflow（启发式路径，离线可用）
+{
+  const { status, data } = await post("/api/atlas/ingest", { text: "成都的杜甫草堂是诗圣故居，很值得一去" });
+  check("图谱手动吸收", status === 200 && Array.isArray(data.steps) && data.steps.length >= 2,
+    `added=${data.added} engine=${data.engine}`);
+  const { data: d2 } = await get("/api/atlas/workflow");
+  check("Workflow 日志可查", Array.isArray(d2.runs) && d2.runs.length >= 1, `runs=${d2.runs?.length}`);
+}
+
+const hard = results.filter((r) => !r.soft);
+const pass = hard.filter((r) => r.ok).length;
+const softFail = results.filter((r) => r.soft && !r.ok).length;
+console.log(`\n${pass}/${hard.length} 通过${softFail ? `（另有 ${softFail} 项软断言未过，多为网络依赖）` : ""}`);
+process.exit(pass === hard.length ? 0 : 1);

@@ -97,15 +97,18 @@ function discover(text: string): { name: string; city?: string }[] {
   };
   // 1) 城市前缀实体：必须截到常见实体后缀为止（"武汉玩""武汉的景点"这类碎句不成节点）
   for (const g of GAZETTEER) {
-    const re = new RegExp(g.name + "[\\u4e00-\\u9fa5]{0,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆|古城|古镇|湖|山|塔|寺|园|楼|阁|桥|街|巷|遗址|陵|窟|大桥|大学)", "g");
+    const re = new RegExp(g.name + "[\\u4e00-\\u9fa5]{0,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆|古城|古镇|湖|山|塔|寺|祠|堂|庙|泉|园|楼|阁|桥|街|巷|遗址|陵|窟|洞|岛|城墙|大桥|大学|故居)", "g");
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
-      add(m[0], g.id);
+      // 剥掉城市名与中间的「的/之」，只留实体本体（"成都的杜甫草堂"→"杜甫草堂"）；
+      // 剥完太短则保留全匹配（"武汉大学"不能剥成"大学"）
+      const stripped = m[0].replace(new RegExp("^" + g.name + "(?:的|之)?"), "");
+      add(stripped.length >= 3 ? stripped : m[0], g.id);
       if (out.length >= 6) return out;
     }
   }
-  // 2) 博物馆/文物后缀（含城市名的留给第 1 步处理，避免「我想去沈阳故宫」这类脏节点）
-  const suf = /[\u4e00-\u9fa5]{2,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆)|[\u4e00-\u9fa5]{2,6}(?:青铜鼎|方尊|银壶|金杯|宝幢|帛画|襌衣|瓷碗|玛瑙杯|方升)/g;
+  // 2) 博物馆/文物/去处后缀（含城市名的留给第 1 步处理，避免「我想去沈阳故宫」这类脏节点）
+  const suf = /[\u4e00-\u9fa5]{2,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆)|[\u4e00-\u9fa5]{2,6}(?:青铜鼎|方尊|银壶|金杯|宝幢|帛画|襌衣|瓷碗|玛瑙杯|方升)|[\u4e00-\u9fa5]{2,6}(?:祠|堂|庙|泉|窟|洞|岛)/g;
   let m2: RegExpExecArray | null;
   while ((m2 = suf.exec(text))) {
     if (GAZETTEER.some((g) => m2![0].includes(g.name))) continue;

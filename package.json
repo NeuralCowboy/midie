@@ -7,6 +7,7 @@
     "dev": "next dev -p 3300",
     "build": "next build",
     "start": "next start -p 3300",
+    "test": "node test/smoke.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -10,8 +10,8 @@ function mask(s: string): string {
 }
 
 export async function GET() {
-  const s = getSettings();
-  return NextResponse.json({ ...s, apiKeyMasked: mask(s.apiKey), hasKey: !!s.apiKey });
+  const { apiKey, ...s } = getSettings();
+  return NextResponse.json({ ...s, apiKeyMasked: mask(apiKey), hasKey: !!apiKey });
 }
 
 export async function POST(req: Request) {
@@ -28,7 +28,11 @@ export async function POST(req: Request) {
   for (const k of ["provider", "baseUrl", "model", "autoDream", "dreamHour"]) {
     if (body[k] !== undefined) patch[k] = body[k];
   }
+  if (typeof patch.dreamHour === "number") {
+    patch.dreamHour = Math.min(23, Math.max(0, Math.round(patch.dreamHour)));
+  }
   if (typeof body.apiKey === "string" && body.apiKey !== "__KEEP__") patch.apiKey = body.apiKey;
   const s = saveSettings(patch);
-  return NextResponse.json({ ...s, apiKeyMasked: mask(s.apiKey), hasKey: !!s.apiKey });
+  const { apiKey, ...safe } = s;
+  return NextResponse.json({ ...safe, apiKeyMasked: mask(apiKey), hasKey: !!apiKey });
 }
