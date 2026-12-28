@@ -10,7 +10,13 @@ export async function POST(req: Request) {
     const text = String(body.text || "");
     if (!text) return NextResponse.json({ error: "空文本" }, { status: 400 });
     const wf = await runAtlasWorkflow(text);
-    return NextResponse.json({ ok: true, added: wf.added, edges: wf.edges, engine: wf.engine, steps: wf.steps });
+    return NextResponse.json({
+      ok: true,
+      added: wf.added,
+      edges: wf.edges,
+      engine: wf.engine,
+      steps: wf.steps,
+    });
   } catch {
     return NextResponse.json({ error: "服务异常" }, { status: 500 });
   }

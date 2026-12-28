@@ -96,7 +96,11 @@ export default function DreamPage() {
               梦 · {new Date(d.created_at).toLocaleString("zh-CN")}
               <span
                 className="op-badge"
-                style={{ marginLeft: 8, background: d.mode === "llm" ? "rgba(56,189,248,.14)" : "rgba(255,255,255,.08)", color: d.mode === "llm" ? "var(--sky)" : "var(--text-dim)" }}
+                style={{
+                  marginLeft: 8,
+                  background: d.mode === "llm" ? "rgba(56,189,248,.14)" : "rgba(255,255,255,.08)",
+                  color: d.mode === "llm" ? "var(--sky)" : "var(--text-dim)",
+                }}
               >
                 {d.mode === "llm" ? "AI 之梦" : "演示之梦"}
               </span>
@@ -120,8 +124,11 @@ export default function DreamPage() {
                 <div className="mem-layer-title">记忆变更</div>
                 {d.changes.map((c, i) => (
                   <div className="change-row" key={i}>
-                    <span className={`op-badge op-${c.op}`}>{OP_LABEL[c.op] || c.op}</span> <b>[{c.layer}]</b> {c.title}
-                    <div style={{ color: "var(--text-faint)", fontSize: 11.5, marginTop: 2 }}>{c.content}</div>
+                    <span className={`op-badge op-${c.op}`}>{OP_LABEL[c.op] || c.op}</span> <b>[{c.layer}]</b>{" "}
+                    {c.title}
+                    <div style={{ color: "var(--text-faint)", fontSize: 11.5, marginTop: 2 }}>
+                      {c.content}
+                    </div>
                   </div>
                 ))}
               </>

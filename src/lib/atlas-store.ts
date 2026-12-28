@@ -70,7 +70,7 @@ function staticIds(): Set<string> {
   return new Set(ATLAS_NODES.map((n) => n.id));
 }
 
-function inferType(name: string): NodeType {
+export function inferType(name: string): NodeType {
   if (/博物院|博物馆|故宫|美术馆|纪念馆/.test(name)) return "museum";
   if (/鼎|尊|壶|杯|幢|帛画|襌衣|瓷碗|玛瑙|方升|宝幢/.test(name)) return "relic";
   return "spot";
@@ -80,7 +80,7 @@ function inferType(name: string): NodeType {
 const STOP = /[的和与及或是在了吗呢吧啊我你他她它您们都不很就也还这那有去想要看推荐可以]/;
 
 /** 从文本中发现候选实体：城市前缀实体 + 博物馆/文物后缀实体 */
-function discover(text: string): { name: string; city?: string }[] {
+export function discover(text: string): { name: string; city?: string }[] {
   const out: { name: string; city?: string }[] = [];
   const known = new Set([...ATLAS_NODES.map((n) => n.name), ...Object.keys(ALIAS)]);
   const add = (name: string, city?: string) => {
@@ -97,7 +97,11 @@ function discover(text: string): { name: string; city?: string }[] {
   };
   // 1) 城市前缀实体：必须截到常见实体后缀为止（"武汉玩""武汉的景点"这类碎句不成节点）
   for (const g of GAZETTEER) {
-    const re = new RegExp(g.name + "[\\u4e00-\\u9fa5]{0,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆|古城|古镇|湖|山|塔|寺|祠|堂|庙|泉|园|楼|阁|桥|街|巷|遗址|陵|窟|洞|岛|城墙|大桥|大学|故居)", "g");
+    const re = new RegExp(
+      g.name +
+        "[\\u4e00-\\u9fa5]{0,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆|古城|古镇|湖|山|塔|寺|祠|堂|庙|泉|园|楼|阁|桥|街|巷|遗址|陵|窟|洞|岛|城墙|大桥|大学|故居)",
+      "g"
+    );
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
       // 剥掉城市名与中间的「的/之」，只留实体本体（"成都的杜甫草堂"→"杜甫草堂"）；
@@ -108,7 +112,8 @@ function discover(text: string): { name: string; city?: string }[] {
     }
   }
   // 2) 博物馆/文物/去处后缀（含城市名的留给第 1 步处理，避免「我想去沈阳故宫」这类脏节点）
-  const suf = /[\u4e00-\u9fa5]{2,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆)|[\u4e00-\u9fa5]{2,6}(?:青铜鼎|方尊|银壶|金杯|宝幢|帛画|襌衣|瓷碗|玛瑙杯|方升)|[\u4e00-\u9fa5]{2,6}(?:祠|堂|庙|泉|窟|洞|岛)/g;
+  const suf =
+    /[\u4e00-\u9fa5]{2,8}?(?:博物院|博物馆|故宫|纪念馆|美术馆)|[\u4e00-\u9fa5]{2,6}(?:青铜鼎|方尊|银壶|金杯|宝幢|帛画|襌衣|瓷碗|玛瑙杯|方升)|[\u4e00-\u9fa5]{2,6}(?:祠|堂|庙|泉|窟|洞|岛)/g;
   let m2: RegExpExecArray | null;
   while ((m2 = suf.exec(text))) {
     if (GAZETTEER.some((g) => m2![0].includes(g.name))) continue;
@@ -127,7 +132,10 @@ function snippet(text: string, name: string): string {
   const i = text.indexOf(name);
   if (i < 0) return "用户搜索中带出的新节点。";
   const start = Math.max(0, i - 10);
-  return text.slice(start, i + name.length + 40).replace(/\s+/g, " ").slice(0, 70);
+  return text
+    .slice(start, i + name.length + 40)
+    .replace(/\s+/g, " ")
+    .slice(0, 70);
 }
 
 interface DynRow {
@@ -152,9 +160,12 @@ export function getDynamic(): { nodes: AtlasNode[]; edges: AtlasEdge[] } {
     lng: r.lng || undefined,
     lat: r.lat || undefined,
   }));
-  const erows = db
-    .prepare("SELECT from_id, to_id, rel, label FROM atlas_edges")
-    .all() as unknown as { from_id: string; to_id: string; rel: string; label: string | null }[];
+  const erows = db.prepare("SELECT from_id, to_id, rel, label FROM atlas_edges").all() as unknown as {
+    from_id: string;
+    to_id: string;
+    rel: string;
+    label: string | null;
+  }[];
   const edges: AtlasEdge[] = erows.map((r) => ({
     from: r.from_id,
     to: r.to_id,
@@ -180,7 +191,13 @@ function upsertEdge(from: string, to: string, rel: RelType, label: string) {
   const hit = db
     .prepare("SELECT id FROM atlas_edges WHERE from_id=? AND to_id=? AND rel=?")
     .get(from, to, rel);
-  if (!hit) db.prepare("INSERT INTO atlas_edges(from_id, to_id, rel, label) VALUES(?,?,?,?)").run(from, to, rel, label);
+  if (!hit)
+    db.prepare("INSERT INTO atlas_edges(from_id, to_id, rel, label) VALUES(?,?,?,?)").run(
+      from,
+      to,
+      rel,
+      label
+    );
 }
 
 // ---------- 节点成长 Workflow ----------
@@ -215,15 +232,24 @@ function resolveNode(ref?: string | null): string | undefined {
 }
 
 /** 启发式富化（demo 模式 / LLM 不可用时的兜底） */
-function heuristicEnrich(cand: { name: string; city?: string }, text: string, cityMention?: string): Enrichment {
+function heuristicEnrich(
+  cand: { name: string; city?: string },
+  text: string,
+  cityMention?: string
+): Enrichment {
   const city =
-    cand.city || (cityMention && ATLAS_NODES.some((n) => n.id === cityMention && n.type === "city") ? cityMention : undefined);
+    cand.city ||
+    (cityMention && ATLAS_NODES.some((n) => n.id === cityMention && n.type === "city")
+      ? cityMention
+      : undefined);
   return { type: inferType(cand.name), desc: snippet(text, cand.name), cityId: city };
 }
 
 /** LLM 富化：为候选实体生成类型 / 一句话简介 / 城市落点 / 关系建议 */
 async function llmEnrich(cands: { name: string }[], text: string): Promise<Map<string, Enrichment> | null> {
-  const known = [...new Set([...ATLAS_NODES.map((n) => n.name), ...Object.keys(ALIAS)])].slice(0, 150).join("、");
+  const known = [...new Set([...ATLAS_NODES.map((n) => n.name), ...Object.keys(ALIAS)])]
+    .slice(0, 150)
+    .join("、");
   const cities = GAZETTEER.map((g) => g.name).join("、");
   const msgs: ChatMsg[] = [
     {
@@ -236,7 +262,10 @@ async function llmEnrich(cands: { name: string }[], text: string): Promise<Map<s
         `rel 只能是 houses / theme / origin / belongs 之一。\n` +
         `只输出 JSON 数组，格式：[{"name":"实体名","type":"museum","city":"城市或null","desc":"一句话简介(≤50字)","links":[{"to":"已知节点名","rel":"houses","label":"≤14字关系"}]}]`,
     },
-    { role: "user", content: `对话上下文：${text.slice(0, 400)}\n待处理实体：${cands.map((c) => c.name).join("、")}` },
+    {
+      role: "user",
+      content: `对话上下文：${text.slice(0, 400)}\n待处理实体：${cands.map((c) => c.name).join("、")}`,
+    },
   ];
   const r = await chat(msgs, { temperature: 0.2 });
   let arr: unknown;
@@ -253,7 +282,8 @@ async function llmEnrich(cands: { name: string }[], text: string): Promise<Map<s
     const name = String(o.name || "").trim();
     if (!cands.some((c) => c.name === name)) continue;
     const type = ENTITY_TYPES.includes(o.type as NodeType) ? (o.type as NodeType) : inferType(name);
-    const desc = typeof o.desc === "string" && o.desc.trim() ? o.desc.trim().slice(0, 80) : snippet(text, name);
+    const desc =
+      typeof o.desc === "string" && o.desc.trim() ? o.desc.trim().slice(0, 80) : snippet(text, name);
     const cityId = resolveCity(typeof o.city === "string" ? o.city : null);
     const links: NonNullable<Enrichment["links"]> = [];
     if (Array.isArray(o.links)) {
@@ -275,7 +305,11 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /** 应用单个实体入图：建节点 + 城市锚点 + 关系边。返回是否新建与边数 */
-function applyCandidate(cand: { name: string }, text: string, e: Enrichment): { created: boolean; edges: number } {
+function applyCandidate(
+  cand: { name: string },
+  text: string,
+  e: Enrichment
+): { created: boolean; edges: number } {
   const db = getDb();
   const id = djb2(cand.name);
   if (db.prepare("SELECT id FROM atlas_nodes WHERE id=?").get(id)) return { created: false, edges: 0 };
@@ -289,9 +323,21 @@ function applyCandidate(cand: { name: string }, text: string, e: Enrichment): { 
     const isStaticCity = ATLAS_NODES.some((n) => n.id === e.cityId && n.type === "city");
     const cityNodeId = isStaticCity ? e.cityId : "city-" + gaz.id;
     if (!isStaticCity && !db.prepare("SELECT id FROM atlas_nodes WHERE id=?").get(cityNodeId)) {
-      upsertNode({ id: cityNodeId, type: "city", name: gaz.name, desc: "用户搜索中带出的城市。", lng: gaz.lng, lat: gaz.lat });
+      upsertNode({
+        id: cityNodeId,
+        type: "city",
+        name: gaz.name,
+        desc: "用户搜索中带出的城市。",
+        lng: gaz.lng,
+        lat: gaz.lat,
+      });
     }
-    upsertEdge(cityNodeId, node.id, "located", `${gaz.name}的${e.type === "museum" ? "博物馆" : e.type === "relic" ? "文物" : "去处"}`);
+    upsertEdge(
+      cityNodeId,
+      node.id,
+      "located",
+      `${gaz.name}的${e.type === "museum" ? "博物馆" : e.type === "relic" ? "文物" : "去处"}`
+    );
     edges++;
     node.city = cityNodeId;
   }
@@ -325,7 +371,12 @@ function applyCandidate(cand: { name: string }, text: string, e: Enrichment): { 
     } else if (e.cityId) {
       const gaz = GAZETTEER.find((g) => g.id === e.cityId);
       const isStaticCity = ATLAS_NODES.some((n) => n.id === e.cityId && n.type === "city");
-      upsertEdge(node.id, isStaticCity ? e.cityId : "city-" + e.cityId, "origin", `用户提及出处：${gaz?.name || e.cityId}`);
+      upsertEdge(
+        node.id,
+        isStaticCity ? e.cityId : "city-" + e.cityId,
+        "origin",
+        `用户提及出处：${gaz?.name || e.cityId}`
+      );
       edges++;
     }
   }
@@ -411,11 +462,15 @@ export async function runAtlasWorkflow(
     }
   }
   const cityMention = detectCity(text);
-  for (const c of cands) if (!enriched.has(c.name)) enriched.set(c.name, heuristicEnrich(c, text, cityMention));
+  for (const c of cands)
+    if (!enriched.has(c.name)) enriched.set(c.name, heuristicEnrich(c, text, cityMention));
   steps.push({
     name: "enrich",
     engine,
-    detail: engine === "llm" ? `大模型完成 ${enriched.size} 个实体的类型/简介/关系建议` : "演示模式或 LLM 不可用：启发式推断",
+    detail:
+      engine === "llm"
+        ? `大模型完成 ${enriched.size} 个实体的类型/简介/关系建议`
+        : "演示模式或 LLM 不可用：启发式推断",
   });
 
   // 3/5 locate + 4/5 link + 5/5 persist
@@ -451,8 +506,17 @@ export function getWorkflowLog(
   limit = 20
 ): { id: number; input: string; steps: WorkflowStep[]; engine: string; added: number; created_at: string }[] {
   const rows = getDb()
-    .prepare("SELECT id, input, steps, engine, added, created_at FROM atlas_workflow ORDER BY id DESC LIMIT ?")
-    .all(limit) as unknown as { id: number; input: string; steps: string; engine: string; added: number; created_at: string }[];
+    .prepare(
+      "SELECT id, input, steps, engine, added, created_at FROM atlas_workflow ORDER BY id DESC LIMIT ?"
+    )
+    .all(limit) as unknown as {
+    id: number;
+    input: string;
+    steps: string;
+    engine: string;
+    added: number;
+    created_at: string;
+  }[];
   return rows.map((r) => {
     let steps: WorkflowStep[] = [];
     try {

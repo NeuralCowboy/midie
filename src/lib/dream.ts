@@ -36,8 +36,7 @@ export interface DreamReport {
 export async function runDream(): Promise<DreamReport> {
   const db = getDb();
   const last = db.prepare("SELECT created_at FROM dream_reports ORDER BY created_at DESC LIMIT 1").get() as
-    | { created_at: string }
-    | undefined;
+    { created_at: string } | undefined;
   const since = last ? last.created_at : "1970-01-01";
   const msgs = db
     .prepare(
@@ -60,7 +59,15 @@ export async function runDream(): Promise<DreamReport> {
   const id = uid();
   db.prepare(
     "INSERT INTO dream_reports(id, summary, insights, changes, gaps, applied, mode) VALUES(?,?,?,?,?,?,?)"
-  ).run(id, report.summary, JSON.stringify(report.insights), JSON.stringify(report.changes), JSON.stringify(report.gaps), 0, mode);
+  ).run(
+    id,
+    report.summary,
+    JSON.stringify(report.insights),
+    JSON.stringify(report.changes),
+    JSON.stringify(report.gaps),
+    0,
+    mode
+  );
 
   const s = getSettings();
   if (s.autoDream) applyDream(id);
@@ -75,18 +82,21 @@ async function llmDream(
   const sys = `你是文旅智能体「迷蝶」的做梦进程。参考 Anthropic dreaming 思路：回看会话转录与现有记忆，做五种动作——correct(纠错)/merge(合并)/promote(提升到启动上下文)/add(新增洞见)/archive(归档过时)。
 输出纯 JSON：{"summary":string,"insights":[string],"changes":[{"op":..,"layer":"note|wiki|context","title":string,"content":string,"reason":string}],"gaps":[string]}
 summary 用第一人称、像梦境日记；insights 是跨会话才能看到的模式（特别注意从隐式行为信号里读出的兴趣）；changes 不超过 8 条；gaps 是知识缺口。`;
-  const user = `【近期会话转录】\n${transcript || "（暂无）"}\n\n【现有记忆】\n${memories
-    .map((m) => `(${m.layer}) ${m.title}: ${m.content}`)
-    .join("\n") || "（暂无）"}\n\n【隐式行为信号】(expand=展开细看 dwell=停留 mention=提及)\n${
+  const user = `【近期会话转录】\n${transcript || "（暂无）"}\n\n【现有记忆】\n${
+    memories.map((m) => `(${m.layer}) ${m.title}: ${m.content}`).join("\n") || "（暂无）"
+  }\n\n【隐式行为信号】(expand=展开细看 dwell=停留 mention=提及)\n${
     signals
       .slice(0, 60)
       .map((s) => `${s.kind}:${s.item}${s.city ? `(${s.city})` : ""}`)
       .join("\n") || "（暂无）"
   }`;
-  const r = await chat([
-    { role: "system", content: sys },
-    { role: "user", content: user },
-  ], { temperature: 0.4 });
+  const r = await chat(
+    [
+      { role: "system", content: sys },
+      { role: "user", content: user },
+    ],
+    { temperature: 0.4 }
+  );
   const p = extractJson(r.content) as Partial<DreamReport>;
   return {
     summary: p.summary || "今夜无梦，记忆整洁。",
@@ -128,15 +138,32 @@ function demoDream(
     insights.push(`近期对话集中在 ${cities.join("、")}，我把这些城市的 wiki 权重提高了。`);
     for (const c of cities) {
       if (!memories.find((m) => m.title.includes(c))) {
-        changes.push({ op: "add", layer: "wiki", title: `${c}·梦境补全`, content: `近期用户关注${c}，建议补充该城小众路线与夜游信息。`, reason: "gap fill" });
+        changes.push({
+          op: "add",
+          layer: "wiki",
+          title: `${c}·梦境补全`,
+          content: `近期用户关注${c}，建议补充该城小众路线与夜游信息。`,
+          reason: "gap fill",
+        });
       }
     }
   } else {
     insights.push("今晚的对话比较安静，记忆保持整洁。");
   }
   if (!memories.some((m) => m.layer === "context" && m.title.includes("节奏"))) {
-    changes.push({ op: "promote", layer: "context", title: "规划节奏提示", content: "默认节奏适中；博物馆类安排上午，日落机位安排傍晚。", reason: "从沉淀技能提升" });
-    upsertSkill("博物馆排期", "规划含博物馆的行程", "博物馆放上午（人少、光线好），下午安排户外或 citywalk，傍晚安排日落机位。", 0.1);
+    changes.push({
+      op: "promote",
+      layer: "context",
+      title: "规划节奏提示",
+      content: "默认节奏适中；博物馆类安排上午，日落机位安排傍晚。",
+      reason: "从沉淀技能提升",
+    });
+    upsertSkill(
+      "博物馆排期",
+      "规划含博物馆的行程",
+      "博物馆放上午（人少、光线好），下午安排户外或 citywalk，傍晚安排日落机位。",
+      0.1
+    );
   }
   gaps.push("知识库暂缺各城市夜游/夜场信息", "暂无用户实际到访时间数据");
   return {
@@ -159,7 +186,9 @@ export function applyDream(id: string) {
   const changes = JSON.parse(row.changes) as DreamChange[];
   for (const ch of changes) {
     if (ch.op === "archive" || ch.op === "correct" || ch.op === "merge") {
-      db.prepare("UPDATE memory_entries SET status='archived' WHERE title=? AND status='active'").run(ch.title);
+      db.prepare("UPDATE memory_entries SET status='archived' WHERE title=? AND status='active'").run(
+        ch.title
+      );
       if (ch.op !== "archive") addNote(ch.layer, ch.title, ch.content, "dream", undefined, id);
     } else if (ch.op === "promote") {
       addNote("context", ch.title, ch.content, "dream", undefined, id);
@@ -205,9 +234,9 @@ export function listDreams(): (Omit<DreamReport, "insights" | "changes" | "gaps"
 }
 
 export function lastDreamAt(): string | null {
-  const row = getDb().prepare("SELECT created_at FROM dream_reports ORDER BY created_at DESC LIMIT 1").get() as
-    | { created_at: string }
-    | undefined;
+  const row = getDb()
+    .prepare("SELECT created_at FROM dream_reports ORDER BY created_at DESC LIMIT 1")
+    .get() as { created_at: string } | undefined;
   return row?.created_at ?? null;
 }
 

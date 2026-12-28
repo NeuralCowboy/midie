@@ -4,11 +4,21 @@ import React, { useEffect, useRef, useState } from "react";
 import { Butterfly } from "@/components/Butterfly";
 import { CardView, type ChatCard } from "@/components/Cards";
 import { toast } from "@/components/toast";
+import { mdLine } from "@/lib/md";
 
 interface Msg {
   role: "user" | "assistant";
   content: string;
   cards?: ChatCard[];
+  /** 流式结束后落库的消息已经上过屏，无需再打字机动画 */
+  instant?: boolean;
+}
+
+/** 流式回复的实时状态 */
+interface Stream {
+  content: string;
+  cards: ChatCard[];
+  status: string;
 }
 
 /* ---------- 轻量 Markdown 渲染（加粗/斜体/行内码/链接/列表/标题，无 HTML 注入） ---------- */
@@ -46,58 +56,46 @@ function MdText({ text }: { text: string }) {
   return (
     <div className="md">
       {text.split("\n").map((raw, i) => {
-        let ln = raw.trimEnd();
-        if (!ln.trim()) return <div key={i} className="md-gap" />;
-        // 净化残留 Markdown：分隔线、表格分隔行、表格行、引用
-        if (/^[-—*·]{3,}$/.test(ln.trim())) return <div key={i} className="md-gap" />;
-        if (/^[\s|:-]+$/.test(ln) && ln.includes("|")) return null;
-        let isQuote = false;
-        if (ln.startsWith(">")) {
-          isQuote = true;
-          ln = ln.replace(/^>\s?/, "");
-        }
-        if (ln.startsWith("|")) {
-          const cells = ln
-            .replace(/^\||\|$/g, "")
-            .split("|")
-            .map((c) => c.trim())
-            .filter(Boolean);
-          return (
-            <div key={i} className="md-p">
-              {inlineMd(cells.join(" · "))}
-            </div>
-          );
-        }
-        const bullet = ln.match(/^\s*[-·•]\s+(.*)/);
-        const num = ln.match(/^\s*(\d+)[.、．]\s*(.*)/);
-        const head = ln.match(/^#{1,4}\s+(.*)/);
-        if (head)
+        const ln = mdLine(raw);
+        if (ln.kind === "gap") return <div key={i} className="md-gap" />;
+        if (ln.kind === "skip") return null;
+        if (ln.kind === "head")
           return (
             <div key={i} className="md-head">
-              {inlineMd(head[1])}
+              {inlineMd(ln.text)}
             </div>
           );
-        if (isQuote)
+        if (ln.kind === "quote")
           return (
             <div key={i} className="md-quote">
-              {inlineMd(ln)}
+              {inlineMd(ln.text)}
             </div>
           );
-        if (bullet)
+        if (ln.kind === "table")
+          return (
+            <div key={i} className="md-p">
+              {inlineMd(ln.cells.join(" · "))}
+            </div>
+          );
+        if (ln.kind === "bullet")
           return (
             <div key={i} className="md-li">
               <span className="md-dot">◆</span>
-              <span>{inlineMd(bullet[1])}</span>
+              <span>{inlineMd(ln.text)}</span>
             </div>
           );
-        if (num)
+        if (ln.kind === "num")
           return (
             <div key={i} className="md-li">
-              <span className="md-num">{num[1]}.</span>
-              <span>{inlineMd(num[2])}</span>
+              <span className="md-num">{ln.marker}.</span>
+              <span>{inlineMd(ln.text)}</span>
             </div>
           );
-        return <div key={i} className="md-p">{inlineMd(ln)}</div>;
+        return (
+          <div key={i} className="md-p">
+            {inlineMd(ln.text)}
+          </div>
+        );
       })}
     </div>
   );
@@ -111,9 +109,14 @@ const SUGGESTIONS = [
 ];
 
 function Typewriter({ text }: { text: string }) {
+  const [prev, setPrev] = useState(text);
   const [n, setN] = useState(0);
-  useEffect(() => {
+  // text 变化时重置进度（渲染期调整 state，React 推荐模式）
+  if (prev !== text) {
+    setPrev(text);
     setN(0);
+  }
+  useEffect(() => {
     const step = Math.max(1, Math.ceil(text.length / 80));
     const iv = setInterval(() => {
       setN((v) => {
@@ -139,6 +142,7 @@ export default function ChatPage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [stream, setStream] = useState<Stream | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   function loadSession(id: string) {
@@ -170,29 +174,98 @@ export default function ChatPage() {
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [msgs, loading]);
+  }, [msgs, loading, stream]);
 
+  /** 消费 /api/chat 的 SSE 流：meta/status/delta/card/done/error */
   async function send(text: string) {
     const t = text.trim();
     if (!t || loading) return;
     setInput("");
     setMsgs((v) => [...v, { role: "user", content: t }]);
     setLoading(true);
+    const acc: Stream = { content: "", cards: [], status: "" };
+    const commit = (content: string, cards: ChatCard[], instant = true) => {
+      setMsgs((v) => [...v, { role: "assistant", content, cards, instant }]);
+      window.dispatchEvent(new CustomEvent("midie-sessions"));
+    };
     try {
       const r = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ session_id: localStorage.getItem("midie_sid"), message: t }),
       });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "请求失败");
-      localStorage.setItem("midie_sid", data.session_id);
-      setMsgs((v) => [...v, { role: "assistant", content: data.reply, cards: data.cards || [] }]);
-      window.dispatchEvent(new CustomEvent("midie-sessions"));
+      if (!r.ok || !r.body) {
+        const d = (await r.json().catch(() => ({}))) as { error?: string };
+        throw new Error(d.error || `请求失败 (HTTP ${r.status})`);
+      }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let finalReply = "";
+      let finalCards: ChatCard[] | null = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith("data:")) continue;
+          let ev: {
+            t?: string;
+            session_id?: string;
+            text?: string;
+            card?: ChatCard;
+            reply?: string;
+            cards?: ChatCard[];
+            message?: string;
+          };
+          try {
+            ev = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+          if (ev.t === "meta") {
+            if (ev.session_id) localStorage.setItem("midie_sid", ev.session_id);
+          } else if (ev.t === "status") {
+            acc.status = String(ev.text || "");
+            setStream({ ...acc });
+          } else if (ev.t === "delta") {
+            acc.content += String(ev.text || "");
+            acc.status = "";
+            setStream({ ...acc });
+          } else if (ev.t === "card") {
+            if (ev.card) {
+              acc.cards = [...acc.cards, ev.card];
+              setStream({ ...acc });
+            }
+          } else if (ev.t === "done") {
+            finalReply = String(ev.reply || "");
+            finalCards = ev.cards || [];
+          } else if (ev.t === "error") {
+            throw new Error(String(ev.message || "服务异常"));
+          }
+        }
+      }
+      // done 事件为准；连接被掐断时退回已累积的流式内容
+      if (finalReply || (finalCards && finalCards.length) || acc.content || acc.cards.length) {
+        commit(finalReply || acc.content, finalCards ?? acc.cards);
+      }
     } catch (e) {
-      toast(e instanceof Error ? e.message : "出错了", "err");
-      setMsgs((v) => [...v, { role: "assistant", content: "抱歉，我刚才走神了（服务异常），再试一次好吗？" }]);
+      const msg = e instanceof Error ? e.message : "出错了";
+      if (acc.content || acc.cards.length) {
+        toast(msg, "err");
+        commit(acc.content, acc.cards);
+      } else {
+        toast(msg, "err");
+        setMsgs((v) => [
+          ...v,
+          { role: "assistant", content: "抱歉，我刚才走神了（服务异常），再试一次好吗？" },
+        ]);
+      }
     } finally {
+      setStream(null);
       setLoading(false);
     }
   }
@@ -228,11 +301,17 @@ export default function ChatPage() {
           <div className="chat-col">
             {msgs.map((m, i) => (
               <div className={`msg ${m.role === "user" ? "user" : "ai"}`} key={i}>
-                <div className="avatar">
-                  {m.role === "user" ? "我" : <Butterfly size={16} />}
-                </div>
+                <div className="avatar">{m.role === "user" ? "我" : <Butterfly size={16} />}</div>
                 <div className="bubble">
-                  {m.role === "assistant" ? <Typewriter text={m.content} /> : m.content}
+                  {m.role === "assistant" ? (
+                    m.instant ? (
+                      <MdText text={m.content} />
+                    ) : (
+                      <Typewriter text={m.content} />
+                    )
+                  ) : (
+                    m.content
+                  )}
                   {!!m.cards?.length && (
                     <div className="cards-slot">
                       {m.cards.map((c, j) => (
@@ -243,17 +322,34 @@ export default function ChatPage() {
                 </div>
               </div>
             ))}
-            {loading && (
+            {(loading || stream) && (
               <div className="msg ai">
                 <div className="avatar">
                   <Butterfly size={16} />
                 </div>
                 <div className="bubble">
-                  <span className="loading-dots">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
+                  {stream && (stream.content || stream.cards.length) ? (
+                    <>
+                      <MdText text={stream.content} />
+                      <span className="caret" />
+                      {!!stream.cards.length && (
+                        <div className="cards-slot">
+                          {stream.cards.map((c, j) => (
+                            <CardView card={c} key={j} />
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="status-line">
+                      <span className="loading-dots">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      {stream?.status || "正在思考…"}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -273,8 +369,20 @@ export default function ChatPage() {
             }}
             onKeyDown={onKeyDown}
           />
-          <button className="send-btn" disabled={loading || !input.trim()} onClick={() => void send(input)} aria-label="发送">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <button
+            className="send-btn"
+            disabled={loading || !input.trim()}
+            onClick={() => void send(input)}
+            aria-label="发送"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
               <line x1="22" y1="2" x2="11" y2="13" />
               <polygon points="22 2 15 22 11 13 2 9 22 2" />
             </svg>

@@ -1,14 +1,20 @@
 {
   "name": "midie",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "迷蝶 MiDie - 会做梦的文旅智能伙伴：行程规划 + 博物馆深度内容 + 自进化记忆",
   "scripts": {
     "dev": "next dev -p 3300",
     "build": "next build",
     "start": "next start -p 3300",
-    "test": "node test/smoke.mjs",
-    "typecheck": "tsc --noEmit"
+    "serve": "next build && next start -p 3300",
+    "test": "node --test --import ./test/unit/_hooks.mjs test/unit/",
+    "test:smoke": "node test/smoke.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run test:smoke"
   },
   "dependencies": {
     "next": "^15.4.0",
@@ -20,6 +26,9 @@
     "@types/node": "^22.15.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "prettier": "^3.10.3",
     "typescript": "^5.8.0"
   }
 }

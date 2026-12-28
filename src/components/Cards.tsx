@@ -150,9 +150,7 @@ export function MuseumCard({ m }: { m: Museum }) {
             <span className="era">{r.era}</span>
             <p>{r.story}</p>
             <div className="fact">💡 {r.fact}</div>
-            {!!relicImg(r.name) && (
-              <Photo src={relicImg(r.name)} alt={r.name} cls="img-banner img-relic" />
-            )}
+            {!!relicImg(r.name) && <Photo src={relicImg(r.name)} alt={r.name} cls="img-banner img-relic" />}
           </div>
         ))}
       {full && (
@@ -278,12 +276,12 @@ export function CardView({ card }: { card: ChatCard }) {
       />
     );
   if (card.type === "photos")
-    return <PhotosCard title={String(card.title || "")} photos={(card.photos || []) as { url: string; title?: string }[]} />;
-  if (card.type === "memory_saved")
     return (
-      <span className="mem-chip">
-        ✨ 已记住：{String(card.text)}
-      </span>
+      <PhotosCard
+        title={String(card.title || "")}
+        photos={(card.photos || []) as { url: string; title?: string }[]}
+      />
     );
+  if (card.type === "memory_saved") return <span className="mem-chip">✨ 已记住：{String(card.text)}</span>;
   return null;
 }

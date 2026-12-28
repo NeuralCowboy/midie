@@ -3,7 +3,13 @@
  * variant="porcelain" 钴蓝渐变 + 白卷草纹（自进化信蝶）
  * variant="white"     纯白剪影 + 淡青花纹（品牌 / 首页 hero）
  */
-export function ButterflyArt({ size = 40, variant = "porcelain" }: { size?: number; variant?: "porcelain" | "white" }) {
+export function ButterflyArt({
+  size = 40,
+  variant = "porcelain",
+}: {
+  size?: number;
+  variant?: "porcelain" | "white";
+}) {
   const porcelain = variant === "porcelain";
   const upFill = porcelain ? "url(#bfUp)" : "#ffffff";
   const downFill = porcelain ? "url(#bfDown)" : "#ffffff";
@@ -23,9 +29,27 @@ export function ButterflyArt({ size = 40, variant = "porcelain" }: { size?: numb
       <path d={wingUp} fill={upFill} stroke={edge} strokeWidth=".6" opacity=".96" />
       <path d={wingDown} fill={downFill} stroke={edge} strokeWidth=".6" opacity=".9" />
       {/* 卷草纹脉 */}
-      <path d="M7.5 10.5 C11 12.5, 16 16.5, 20 21.5" fill="none" stroke={veinStroke} strokeWidth=".9" strokeLinecap="round" />
-      <path d="M6 15 C9.5 16.5, 13.5 19, 16.5 23" fill="none" stroke={veinSoft} strokeWidth=".7" strokeLinecap="round" />
-      <path d="M16 29 C18 30.5, 20 32, 21.5 33.5" fill="none" stroke={veinSoft} strokeWidth=".7" strokeLinecap="round" />
+      <path
+        d="M7.5 10.5 C11 12.5, 16 16.5, 20 21.5"
+        fill="none"
+        stroke={veinStroke}
+        strokeWidth=".9"
+        strokeLinecap="round"
+      />
+      <path
+        d="M6 15 C9.5 16.5, 13.5 19, 16.5 23"
+        fill="none"
+        stroke={veinSoft}
+        strokeWidth=".7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16 29 C18 30.5, 20 32, 21.5 33.5"
+        fill="none"
+        stroke={veinSoft}
+        strokeWidth=".7"
+        strokeLinecap="round"
+      />
       {/* 瓷点 */}
       <circle cx="9.5" cy="12.5" r="1" fill={dotFill} />
       <circle cx="13.5" cy="16.5" r=".9" fill={dotFill} />
@@ -54,8 +78,20 @@ export function ButterflyArt({ size = 40, variant = "porcelain" }: { size?: numb
         <g transform="translate(48,0) scale(-1,1)">{LeftWing}</g>
       </g>
       {/* 触角 */}
-      <path d="M23.2 15 C21.5 12.2, 20 10.8, 18.3 10.2" fill="none" stroke={bodyFill} strokeWidth=".9" strokeLinecap="round" />
-      <path d="M24.8 15 C26.5 12.2, 28 10.8, 29.7 10.2" fill="none" stroke={bodyFill} strokeWidth=".9" strokeLinecap="round" />
+      <path
+        d="M23.2 15 C21.5 12.2, 20 10.8, 18.3 10.2"
+        fill="none"
+        stroke={bodyFill}
+        strokeWidth=".9"
+        strokeLinecap="round"
+      />
+      <path
+        d="M24.8 15 C26.5 12.2, 28 10.8, 29.7 10.2"
+        fill="none"
+        stroke={bodyFill}
+        strokeWidth=".9"
+        strokeLinecap="round"
+      />
       <circle cx="18.3" cy="10.2" r=".95" fill={bodyFill} />
       <circle cx="29.7" cy="10.2" r=".95" fill={bodyFill} />
       {/* 头与腹 */}
@@ -63,7 +99,12 @@ export function ButterflyArt({ size = 40, variant = "porcelain" }: { size?: numb
       <path d="M24 17.5 C22.4 19.5, 22.2 27, 24 31 C25.8 27, 25.6 19.5, 24 17.5 Z" fill={bodyFill} />
       {porcelain && (
         <>
-          <path d="M22.9 21.5 H25.1 M22.7 24.5 H25.3 M23 27.5 H25" stroke="#4a6cb8" strokeWidth=".5" strokeLinecap="round" />
+          <path
+            d="M22.9 21.5 H25.1 M22.7 24.5 H25.3 M23 27.5 H25"
+            stroke="#4a6cb8"
+            strokeWidth=".5"
+            strokeLinecap="round"
+          />
           <circle cx="23.4" cy="15.8" r=".5" fill="rgba(255,255,255,.7)" />
         </>
       )}

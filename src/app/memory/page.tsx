@@ -18,7 +18,13 @@ interface Skill {
 }
 
 export default function MemoryPage() {
-  const [data, setData] = useState<{ notes: Entry[]; wiki: Entry[]; context: Entry[]; skills: Skill[]; taste: Record<string, unknown> } | null>(null);
+  const [data, setData] = useState<{
+    notes: Entry[];
+    wiki: Entry[];
+    context: Entry[];
+    skills: Skill[];
+    taste: Record<string, unknown>;
+  } | null>(null);
 
   useEffect(() => {
     fetch("/api/memory")
@@ -66,7 +72,8 @@ export default function MemoryPage() {
           <h2>🧠 记忆与技能</h2>
         </div>
         <div className="page-sub">
-          四层记忆结构（对齐 Anthropic agent memory）：会话记录 → 笔记 → 知识库 wiki → 启动上下文。dreaming 在层与层之间搬运知识。
+          四层记忆结构（对齐 Anthropic agent memory）：会话记录 → 笔记 → 知识库 wiki → 启动上下文。dreaming
+          在层与层之间搬运知识。
         </div>
         {layer("① 启动上下文（每次会话预载）", data.context)}
         {layer("② 记忆笔记", data.notes)}

@@ -57,14 +57,14 @@ export async function generateItinerary(c: PlanConstraints): Promise<{ id: strin
   }
   const id = uid();
   getDb()
-    .prepare(
-      "INSERT INTO plans(id, title, city, days, constraints, content) VALUES(?,?,?,?,?,?)"
-    )
+    .prepare("INSERT INTO plans(id, title, city, days, constraints, content) VALUES(?,?,?,?,?,?)")
     .run(id, itinerary.title, city, days, JSON.stringify(c), JSON.stringify(itinerary));
   return { id, itinerary };
 }
 
-async function llmItinerary(c: Required<Pick<PlanConstraints, "city" | "days">> & PlanConstraints): Promise<Itinerary> {
+async function llmItinerary(
+  c: Required<Pick<PlanConstraints, "city" | "days">> & PlanConstraints
+): Promise<Itinerary> {
   const spots = CITY_SPOTS[c.city] || [];
   const taste = JSON.stringify(getTaste());
   const skills = activeSkills()
@@ -106,7 +106,7 @@ function demoItinerary(c: PlanConstraints & { city: string; days: number }): Iti
   const museums = spots.filter((s) => s.type === "museum");
   const others = spots.filter((s) => s.type !== "museum");
   // 每天最多一座博物馆，均匀铺开的初始分配
-  const perDay: typeof spots[] = Array.from({ length: c.days }, () => []);
+  const perDay: (typeof spots)[] = Array.from({ length: c.days }, () => []);
   let mi = 0;
   for (; mi < museums.length && mi < c.days; mi++) perDay[mi].push(museums[mi]);
   while (mi < museums.length) perDay[c.days - 1].push(museums[mi++]);
@@ -147,8 +147,7 @@ function demoItinerary(c: PlanConstraints & { city: string; days: number }): Iti
 
 export function getPlan(id: string): { id: string; itinerary: Itinerary } | null {
   const row = getDb().prepare("SELECT * FROM plans WHERE id=?").get(id) as
-    | { id: string; content: string }
-    | undefined;
+    { id: string; content: string } | undefined;
   if (!row) return null;
   return { id: row.id, itinerary: JSON.parse(row.content) };
 }

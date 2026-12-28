@@ -30,7 +30,8 @@ function extractEntities(text: string): string[] {
   while ((m = ENT.exec(text)) && out.length < 8) {
     const name = m[0];
     if (STOP.test(name) || name.length < 3) continue;
-    if (/^(比如|前往|直达|号线|聊|目前|如果)/.test(name) || /(任何|行程|攻略|路线|规划|覆盖)/.test(name)) continue;
+    if (/^(比如|前往|直达|号线|聊|目前|如果)/.test(name) || /(任何|行程|攻略|路线|规划|覆盖)/.test(name))
+      continue;
     if (GAZETTEER.some((g) => name === g.name || name.includes(g.name))) continue;
     if (!out.includes(name)) out.push(name);
   }
@@ -54,7 +55,10 @@ export async function enrichCityFromWeb(cityId: string): Promise<string[] | null
   if (!results.length) return null;
 
   // 1) 写入记忆笔记（长期知识，search_knowledge / 做梦都能用到）
-  const text = results.map((r) => `· ${r.title}${r.snippet ? "——" + r.snippet : ""}`).join("\n").slice(0, 2500);
+  const text = results
+    .map((r) => `· ${r.title}${r.snippet ? "——" + r.snippet : ""}`)
+    .join("\n")
+    .slice(0, 2500);
   try {
     addNote("note", `联网检索 · ${gaz.name}文旅资料`, text, "web", gaz.name);
   } catch {
@@ -69,4 +73,23 @@ export async function enrichCityFromWeb(cityId: string): Promise<string[] | null
   });
 
   return results.map((r) => `${r.title}${r.snippet ? "：" + r.snippet : ""}`);
+}
+
+/** 富化缓存（城市 → 摘要，30 分钟）：短期内重复提问不再打检索源 */
+const enrichCache = new Map<string, { at: number; snippets: string[] }>();
+const ENRICH_TTL = 30 * 60_000;
+
+export async function enrichCityCached(cityId: string): Promise<string[] | null> {
+  const hit = enrichCache.get(cityId);
+  if (hit && Date.now() - hit.at < ENRICH_TTL) return hit.snippets;
+  const snippets = await enrichCityFromWeb(cityId);
+  if (snippets?.length) {
+    enrichCache.set(cityId, { at: Date.now(), snippets });
+    if (enrichCache.size > 64) {
+      const oldest = [...enrichCache.entries()].sort((a, b) => a[1].at - b[1].at)[0][0];
+      enrichCache.delete(oldest);
+    }
+  }
+  // 失败/无结果不缓存，允许下次重试
+  return snippets;
 }

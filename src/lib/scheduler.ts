@@ -2,7 +2,6 @@ import { getSettings } from "./db";
 import { runDream } from "./dream";
 
 declare global {
-  // eslint-disable-next-line no-var
   var __midieSchedulerStarted: boolean | undefined;
 }
 

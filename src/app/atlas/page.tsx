@@ -46,9 +46,26 @@ function forceLayout(
 ): Record<string, Pt> {
   const rnd = mulberry32(seed);
   const pos: Record<string, Pt> = {};
-  for (const n of nodes) pos[n.id] = { x: homeOf(n).x + (rnd() - 0.5) * 50, y: homeOf(n).y + (rnd() - 0.5) * 50 };
-  const LEN: Record<RelType, number> = { located: 130, houses: 95, belongs: 105, route: 170, theme: 210, origin: 160, person: 110 };
-  const SCALE: Record<RelType, number> = { located: 1, houses: 1, belongs: 0.45, route: 0.6, theme: 0.22, origin: 0.3, person: 0.8 };
+  for (const n of nodes)
+    pos[n.id] = { x: homeOf(n).x + (rnd() - 0.5) * 50, y: homeOf(n).y + (rnd() - 0.5) * 50 };
+  const LEN: Record<RelType, number> = {
+    located: 130,
+    houses: 95,
+    belongs: 105,
+    route: 170,
+    theme: 210,
+    origin: 160,
+    person: 110,
+  };
+  const SCALE: Record<RelType, number> = {
+    located: 1,
+    houses: 1,
+    belongs: 0.45,
+    route: 0.6,
+    theme: 0.22,
+    origin: 0.3,
+    person: 0.8,
+  };
   const idx = new Map(nodes.map((n, i) => [n.id, i]));
   const P = nodes.map((n) => pos[n.id]);
   for (let it = 0; it < 350; it++) {
@@ -119,7 +136,9 @@ function layoutGlobal(nodes: AtlasNode[], edges: AtlasEdge[]): Record<string, Pt
     }
   });
   // 画布填充：五城皆处东部季风区，原始投影过密 → 以城市包围盒做等比放大（不失真、相对地理关系不变）
-  const withGeo = cities.filter((c) => home[c.id] && GAZETTEER.some((g) => g.id === c.id || g.name === c.name));
+  const withGeo = cities.filter(
+    (c) => home[c.id] && GAZETTEER.some((g) => g.id === c.id || g.name === c.name)
+  );
   if (withGeo.length >= 2) {
     const xs = withGeo.map((c) => home[c.id].x);
     const ys = withGeo.map((c) => home[c.id].y);
@@ -192,7 +211,8 @@ function layoutGlobal(nodes: AtlasNode[], edges: AtlasEdge[]): Record<string, Pt
     list.forEach((n, i) => {
       if (n.type !== "relic") return;
       const museum = nodes.find(
-        (e) => e.type === "museum" && edges.some((ed) => ed.rel === "houses" && ed.from === e.id && ed.to === n.id)
+        (e) =>
+          e.type === "museum" && edges.some((ed) => ed.rel === "houses" && ed.from === e.id && ed.to === n.id)
       );
       const base = (museum && home[museum.id]) || h;
       home[n.id] = { x: base.x + 60 * Math.cos(i * 2.1), y: base.y + 60 * Math.sin(i * 2.1) };
@@ -280,13 +300,25 @@ function NodeShape({
       {n.type === "city" && (
         <>
           <circle cx={p.x} cy={p.y} r={hot ? 20 : 17} fill={fill} stroke="#fff" strokeWidth="2.5" />
-          <text x={p.x} y={p.y + 4.5} textAnchor="middle" fontSize="13" fontWeight={700} fill="#fff" fontFamily="var(--serif)">
+          <text
+            x={p.x}
+            y={p.y + 4.5}
+            textAnchor="middle"
+            fontSize="13"
+            fontWeight={700}
+            fill="#fff"
+            fontFamily="var(--serif)"
+          >
             {n.name[0]}
           </text>
         </>
       )}
-      {n.type === "museum" && <circle cx={p.x} cy={p.y} r={hot ? 13 : 11} fill={fill} stroke="#fff" strokeWidth="2" />}
-      {n.type === "spot" && <circle cx={p.x} cy={p.y} r={hot ? 8.5 : 7} fill={fill} stroke="#fff" strokeWidth="1.8" />}
+      {n.type === "museum" && (
+        <circle cx={p.x} cy={p.y} r={hot ? 13 : 11} fill={fill} stroke="#fff" strokeWidth="2" />
+      )}
+      {n.type === "spot" && (
+        <circle cx={p.x} cy={p.y} r={hot ? 8.5 : 7} fill={fill} stroke="#fff" strokeWidth="1.8" />
+      )}
       {n.type === "relic" && (
         <rect
           x={p.x - 7}
@@ -365,7 +397,9 @@ function NodePanel({
         <b>{sel.name}</b>
         <button onClick={onClose}>✕</button>
       </div>
-      {IMG[sel.id] && <img className="img-banner" src={IMG[sel.id]} alt={sel.name} referrerPolicy="no-referrer" />}
+      {IMG[sel.id] && (
+        <img className="img-banner" src={IMG[sel.id]} alt={sel.name} referrerPolicy="no-referrer" />
+      )}
       <div className="atlas-panel-meta">
         <span className="mtag">{TYPE_META[sel.type].label}</span>
         {selCityName && <span className="mtag">{selCityName}</span>}
@@ -480,7 +514,15 @@ function ChinaMap({
           </defs>
           {/* 经纬网（纯坐标参考，无任何国境线/底图） */}
           {graticule.map((g, i) => (
-            <line key={i} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} stroke="rgba(43,76,155,.05)" strokeWidth="1" />
+            <line
+              key={i}
+              x1={g.x1}
+              y1={g.y1}
+              x2={g.x2}
+              y2={g.y2}
+              stroke="rgba(43,76,155,.05)"
+              strokeWidth="1"
+            />
           ))}
           {/* 故事线 */}
           {STORY_LINKS.filter((s) => s.from !== s.to).map((s) => {
@@ -516,7 +558,15 @@ function ChinaMap({
             const active = activeStory === s.id;
             return (
               <g key={s.id} style={{ cursor: "pointer" }} onClick={() => onStory(s.id)}>
-                <circle cx={x} cy={y} r="12" fill="none" stroke={color} strokeWidth="1.6" opacity={active ? 0.9 : 0.35}>
+                <circle
+                  cx={x}
+                  cy={y}
+                  r="12"
+                  fill="none"
+                  stroke={color}
+                  strokeWidth="1.6"
+                  opacity={active ? 0.9 : 0.35}
+                >
                   <animate attributeName="r" values="12;30" dur="2.6s" repeatCount="indefinite" />
                   <animate attributeName="opacity" values=".8;0" dur="2.6s" repeatCount="indefinite" />
                 </circle>
@@ -527,12 +577,38 @@ function ChinaMap({
           {cities.map((c) => {
             const [x, y] = anchor.get(c.id) || project(c.lng, c.lat);
             const hot = hover === c.id;
-            const museums = nodes.filter((n) => n.type === "museum" && (n.city === c.id || n.city === c.name)).length;
-            const spots = nodes.filter((n) => n.type === "spot" && (n.city === c.id || n.city === c.name)).length;
+            const museums = nodes.filter(
+              (n) => n.type === "museum" && (n.city === c.id || n.city === c.name)
+            ).length;
+            const spots = nodes.filter(
+              (n) => n.type === "spot" && (n.city === c.id || n.city === c.name)
+            ).length;
             return (
-              <g key={c.id} style={{ cursor: "pointer" }} onMouseEnter={() => setHover(c.id)} onMouseLeave={() => setHover(null)} onClick={() => onCity(c.id)}>
-                <circle cx={x} cy={y} r={hot ? 18 : 15} fill="url(#cityGrad)" stroke="#fff" strokeWidth="2.5" style={{ transition: "r .2s" }} />
-                <text x={x} y={y + 5} textAnchor="middle" fontSize="14" fontWeight={700} fill="#fff" fontFamily="var(--serif)">
+              <g
+                key={c.id}
+                style={{ cursor: "pointer" }}
+                onMouseEnter={() => setHover(c.id)}
+                onMouseLeave={() => setHover(null)}
+                onClick={() => onCity(c.id)}
+              >
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={hot ? 18 : 15}
+                  fill="url(#cityGrad)"
+                  stroke="#fff"
+                  strokeWidth="2.5"
+                  style={{ transition: "r .2s" }}
+                />
+                <text
+                  x={x}
+                  y={y + 5}
+                  textAnchor="middle"
+                  fontSize="14"
+                  fontWeight={700}
+                  fill="#fff"
+                  fontFamily="var(--serif)"
+                >
                   {c.seal}
                 </text>
                 <text x={x} y={y + 34} textAnchor="middle" fontSize="12.5" fontWeight={700} fill="#1e3670">
@@ -540,8 +616,23 @@ function ChinaMap({
                 </text>
                 {hot && (
                   <g pointerEvents="none">
-                    <rect x={x - 105} y={y - 78} width="210" height="52" rx="10" fill="rgba(255,255,255,.97)" stroke="rgba(30,54,112,.2)" />
-                    <text x={x} y={y - 58} textAnchor="middle" fontSize="11.5" fontWeight={700} fill="#1c2b4a">
+                    <rect
+                      x={x - 105}
+                      y={y - 78}
+                      width="210"
+                      height="52"
+                      rx="10"
+                      fill="rgba(255,255,255,.97)"
+                      stroke="rgba(30,54,112,.2)"
+                    />
+                    <text
+                      x={x}
+                      y={y - 58}
+                      textAnchor="middle"
+                      fontSize="11.5"
+                      fontWeight={700}
+                      fill="#1c2b4a"
+                    >
                       {c.tagline}
                     </text>
                     <text x={x} y={y - 40} textAnchor="middle" fontSize="10.5" fill="#5b5f6a">
@@ -557,7 +648,15 @@ function ChinaMap({
             <rect width="168" height="80" rx="10" fill="rgba(255,255,255,.75)" stroke="rgba(43,76,155,.15)" />
             {(Object.keys(STORY_KIND_META) as StoryLink["kind"][]).map((k, i) => (
               <g key={k} transform={`translate(14,${16 + i * 17})`}>
-                <line x1="0" y1="0" x2="22" y2="0" stroke={STORY_KIND_META[k].color} strokeWidth="2" strokeDasharray={k === "idea" ? "4 3" : undefined} />
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="22"
+                  y2="0"
+                  stroke={STORY_KIND_META[k].color}
+                  strokeWidth="2"
+                  strokeDasharray={k === "idea" ? "4 3" : undefined}
+                />
                 <circle cx="11" cy="0" r="2.4" fill={STORY_KIND_META[k].color} />
                 <text x="30" y="3.5" fontSize="10.5" fill="#4a5878">
                   {STORY_KIND_META[k].label}
@@ -579,7 +678,10 @@ function ChinaMap({
           return (
             <div key={s.id} className={`story-item ${active ? "active" : ""}`} onClick={() => onStory(s.id)}>
               <div className="story-item-head">
-                <span className="story-kind" style={{ background: `${km.color}18`, color: km.color, borderColor: `${km.color}55` }}>
+                <span
+                  className="story-kind"
+                  style={{ background: `${km.color}18`, color: km.color, borderColor: `${km.color}55` }}
+                >
                   {km.label}
                 </span>
                 {s.year && <span className="story-year">{s.year}</span>}
@@ -659,7 +761,10 @@ function ForceGraph({
           key={n.id}
           n={n}
           p={pos[n.id]}
-          dim={(typeFilter !== "all" && n.type !== typeFilter) || (connected ? !(connected.has(n.id) || n.id === focus) : false)}
+          dim={
+            (typeFilter !== "all" && n.type !== typeFilter) ||
+            (connected ? !(connected.has(n.id) || n.id === focus) : false)
+          }
           hot={focus === n.id}
           onHover={onHover}
           onClick={onClick}
@@ -676,10 +781,21 @@ function ForceGraph({
             fill="rgba(255,255,255,.96)"
             stroke="rgba(30,54,112,.2)"
           />
-          <text x={Math.min(pos[hoverNode.id].x + 26, W - 238)} y={Math.max(pos[hoverNode.id].y - 28, 26)} fontSize="12" fontWeight={700} fill="#1c2b4a">
+          <text
+            x={Math.min(pos[hoverNode.id].x + 26, W - 238)}
+            y={Math.max(pos[hoverNode.id].y - 28, 26)}
+            fontSize="12"
+            fontWeight={700}
+            fill="#1c2b4a"
+          >
             {hoverNode.name} · {TYPE_META[hoverNode.type].label}
           </text>
-          <text x={Math.min(pos[hoverNode.id].x + 26, W - 238)} y={Math.max(pos[hoverNode.id].y - 12, 42)} fontSize="10.5" fill="#5b5f6a">
+          <text
+            x={Math.min(pos[hoverNode.id].x + 26, W - 238)}
+            y={Math.max(pos[hoverNode.id].y - 12, 42)}
+            fontSize="10.5"
+            fill="#5b5f6a"
+          >
             {hoverNode.desc.slice(0, 30)}
           </text>
         </g>
@@ -704,7 +820,6 @@ export default function AtlasPage() {
     Object.fromEntries(ALL_RELS.map((r) => [r, true])) as Record<RelType, boolean>
   );
   const [typeFilter, setTypeFilter] = useState<NodeType | "all">("all");
-  const [cityPos, setCityPos] = useState<Record<string, Pt> | null>(null);
   useEffect(() => {
     fetch("/api/atlas/dynamic")
       .then((r) => r.json())
@@ -714,6 +829,11 @@ export default function AtlasPage() {
 
   const atlas = useMemo(() => mergeAtlas(dyn || undefined), [dyn]);
   const globalPos = useMemo(() => layoutGlobal(atlas.nodes, atlas.edges), [atlas]);
+  // 城市子图布局（view/atlas 的纯派生值，useMemo 即可，不进 state）
+  const cityPos = useMemo<Record<string, Pt> | null>(
+    () => (view.kind === "city" ? layoutCity(view.id, atlas.nodes, atlas.edges) : null),
+    [view, atlas]
+  );
   const cityList = useMemo(() => {
     const dynCities = atlas.nodes
       .filter((n) => n.type === "city" && !CITIES.some((c) => c.id === n.id))
@@ -742,11 +862,7 @@ export default function AtlasPage() {
     return () => clearInterval(t);
   }, [view.kind]);
 
-  // 城市子图布局
-  useEffect(() => {
-    if (view.kind === "city") setCityPos(layoutCity(view.id, atlas.nodes, atlas.edges));
-    else setCityPos(null);
-  }, [view, atlas]);
+  // 城市子图布局：见上方 cityPos useMemo
 
   const adj = useMemo(() => {
     const m = new Map<string, Set<string>>();
@@ -782,10 +898,16 @@ export default function AtlasPage() {
             </div>
           )}
           <div className="view-tabs">
-            <button className={`view-tab ${view.kind === "china" ? "on" : ""}`} onClick={() => setView({ kind: "china" })}>
+            <button
+              className={`view-tab ${view.kind === "china" ? "on" : ""}`}
+              onClick={() => setView({ kind: "china" })}
+            >
               全国地图
             </button>
-            <button className={`view-tab ${view.kind === "global" ? "on" : ""}`} onClick={() => setView({ kind: "global" })}>
+            <button
+              className={`view-tab ${view.kind === "global" ? "on" : ""}`}
+              onClick={() => setView({ kind: "global" })}
+            >
               全局图谱
             </button>
           </div>
@@ -799,7 +921,8 @@ export default function AtlasPage() {
               </div>
               <div className="city-head-sub">
                 {cityInfo.season} · {sub!.nodes.filter((n) => n.type === "museum").length} 馆 ·{" "}
-                {sub!.nodes.filter((n) => n.type === "spot").length} 景 · {sub!.nodes.filter((n) => n.type === "relic").length} 宝
+                {sub!.nodes.filter((n) => n.type === "spot").length} 景 ·{" "}
+                {sub!.nodes.filter((n) => n.type === "relic").length} 宝
               </div>
             </div>
           </div>
@@ -819,7 +942,11 @@ export default function AtlasPage() {
             ))}
             <span className="atlas-sep" />
             {(["all", "city", "museum", "spot", "relic", "theme", "figure"] as const).map((t) => (
-              <button key={t} className={`type-chip ${typeFilter === t ? "on" : ""}`} onClick={() => setTypeFilter(t)}>
+              <button
+                key={t}
+                className={`type-chip ${typeFilter === t ? "on" : ""}`}
+                onClick={() => setTypeFilter(t)}
+              >
                 {t === "all" ? "全部" : TYPE_META[t].label}
               </button>
             ))}
@@ -858,7 +985,14 @@ export default function AtlasPage() {
             />
           </div>
           {selected && (
-            <NodePanel id={selected} nodes={atlas.nodes} edges={atlas.edges} onClose={() => setSelected(null)} onSelect={setSelected} relOn={relOn} />
+            <NodePanel
+              id={selected}
+              nodes={atlas.nodes}
+              edges={atlas.edges}
+              onClose={() => setSelected(null)}
+              onSelect={setSelected}
+              relOn={relOn}
+            />
           )}
         </div>
       )}
@@ -881,7 +1015,14 @@ export default function AtlasPage() {
             />
           </div>
           {selected && (
-            <NodePanel id={selected} nodes={atlas.nodes} edges={atlas.edges} onClose={() => setSelected(null)} onSelect={setSelected} relOn={relOn} />
+            <NodePanel
+              id={selected}
+              nodes={atlas.nodes}
+              edges={atlas.edges}
+              onClose={() => setSelected(null)}
+              onSelect={setSelected}
+              relOn={relOn}
+            />
           )}
         </div>
       )}

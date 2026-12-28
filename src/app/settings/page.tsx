@@ -76,8 +76,8 @@ export default function SettingsPage() {
           <h2>⚙️ 设置</h2>
         </div>
         <div className="page-sub">
-          迷蝶兼容任何 OpenAI 接口格式的服务（DeepSeek / OpenAI / 通义 / 本地 Ollama…），也支持 Anthropic 原生接口。
-          不配置也可以以演示模式体验全部功能。
+          迷蝶兼容任何 OpenAI 接口格式的服务（DeepSeek / OpenAI / 通义 / 本地 Ollama…），也支持 Anthropic
+          原生接口。 不配置也可以以演示模式体验全部功能。
         </div>
         <div className="card">
           <div className="field">
@@ -90,15 +90,26 @@ export default function SettingsPage() {
           </div>
           <div className="field">
             <label>API 地址（Base URL）</label>
-            <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.deepseek.com/v1" />
+            <input
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder="https://api.deepseek.com/v1"
+            />
           </div>
           <div className="field">
             <label>模型名称</label>
             <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="deepseek-chat" />
           </div>
           <div className="field">
-            <label>API Key {hasKey && <span style={{ color: "var(--ok)" }}>（已保存，留空保持不变）</span>}</label>
-            <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={hasKey ? "••••••" : "sk-..."} />
+            <label>
+              API Key {hasKey && <span style={{ color: "var(--ok)" }}>（已保存，留空保持不变）</span>}
+            </label>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={hasKey ? "••••••" : "sk-..."}
+            />
           </div>
           <div className="field">
             <label>
@@ -113,7 +124,13 @@ export default function SettingsPage() {
           </div>
           <div className="field">
             <label>做梦时刻（小时）</label>
-            <input type="number" min={0} max={23} value={dreamHour} onChange={(e) => setDreamHour(Number(e.target.value))} />
+            <input
+              type="number"
+              min={0}
+              max={23}
+              value={dreamHour}
+              onChange={(e) => setDreamHour(Number(e.target.value))}
+            />
           </div>
           <div style={{ display: "flex", gap: 9, marginTop: 6 }}>
             <button className="btn btn-primary" disabled={busy} onClick={() => void save()}>

@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { getDb, uid } from "@/lib/db";
-import { chat, type ChatMsg, type ToolSpec } from "@/lib/llm";
+import { chatStream, type ChatMsg, type ToolSpec } from "@/lib/llm";
 import { addNote, buildInjectedContext, searchKnowledge } from "@/lib/memory";
 import { MUSEUMS, getMuseum } from "@/lib/museum-data";
 import { generateItinerary } from "@/lib/planner";
 import { GAZETTEER } from "@/lib/atlas-map";
-import { enrichCityFromWeb } from "@/lib/web-kb";
+import { enrichCityCached } from "@/lib/web-kb";
 import { searchImages, searchWeb } from "@/lib/web";
 import { queryTrains } from "@/lib/transport";
+import { resolveTravelDate } from "@/lib/date-guard";
+import { findPhotoSubject } from "@/lib/photo-subject";
+import { logEvent } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -69,7 +72,8 @@ const TOOLS: ToolSpec[] = [
   },
   {
     name: "query_transport",
-    description: "实时查询城市间交通：火车/高铁走 12306 官网余票接口；飞机/汽车联网检索参考信息。用户问「怎么走/车次/高铁/机票」时调用",
+    description:
+      "实时查询城市间交通：火车/高铁走 12306 官网余票接口；飞机/汽车联网检索参考信息。用户问「怎么走/车次/高铁/机票」时调用",
     parameters: {
       type: "object",
       properties: {
@@ -91,14 +95,28 @@ const SYSTEM = `你是「迷蝶」🦋，一个会做梦的文旅智能伙伴。
 4. 你每晚"做梦"整理记忆，越用越懂用户——提及这一点时保持轻盈。
 5. 用户问两地怎么走/车次/高铁/机票/汽车时调用 query_transport：火车走 12306 官网实时余票+票价，渲染成车次卡片；飞机/汽车返回联网参考。绝不要凭空编造车次时刻与票价。
 6. 用户给出安排（如「上午到/预算 X 元/几点前出发/想省钱」）时，基于车次卡片的时刻与 prices 字段挑最合适的 1-2 趟并说明理由；需要多段路线时分别调用 query_transport 再组合成完整行程。
-7. 卡片只能由工具调用真实产生：没有调用工具就没有卡片，严禁回复「照片卡片出来了/已渲染」这类与事实不符的话；工具返回没检索到时如实告知用户。用户追问照片且本条消息没有具体主体时，沿用对话里最近提到的城市/景点作为 query 调用 show_photos。`;
+7. 卡片只能由工具调用真实产生：没有调用工具就没有卡片，严禁回复「照片卡片出来了/已渲染」这类与事实不符的话；工具返回没检索到时如实告知用户。用户追问照片且本条消息没有具体主体时，沿用对话里最近提到的城市/景点作为 query 调用 show_photos。
+8. 严禁输出内心独白或推理过程（如「用户是…爱好者」「我应该调用…工具」），直接给出面向用户的回答。`;
+
+/** 工具执行时推给前端的等待文案 */
+const TOOL_STATUS: Record<string, string> = {
+  generate_itinerary: "正在为你编排行程…",
+  museum_profile: "正在翻阅馆藏档案…",
+  remember: "记在小本本上…",
+  search_knowledge: "正在检索知识库…",
+  show_photos: "正在检索实拍照片…",
+  query_transport: "正在查询实时车次…",
+};
 
 interface Card {
   type: string;
   [k: string]: unknown;
 }
 
-async function execTool(call: { id: string; name: string; args: Record<string, unknown> }, cards: Card[]): Promise<string> {
+async function execTool(
+  call: { id: string; name: string; args: Record<string, unknown> },
+  cards: Card[]
+): Promise<string> {
   if (call.name === "generate_itinerary") {
     const a = call.args as { city: string; days: number; interests?: string[]; pace?: string };
     const { id, itinerary } = await generateItinerary({
@@ -139,19 +157,16 @@ async function execTool(call: { id: string; name: string; args: Record<string, u
   }
   if (call.name === "query_transport") {
     const a = call.args as { from?: string; to?: string; date?: string; mode?: string };
-    const from = String(a.from || "").replace(/市$/, "").trim();
-    const to = String(a.to || "").replace(/市$/, "").trim();
+    const from = String(a.from || "")
+      .replace(/市$/, "")
+      .trim();
+    const to = String(a.to || "")
+      .replace(/市$/, "")
+      .trim();
     const mode = a.mode === "plane" || a.mode === "bus" ? a.mode : "train";
     if (!from || !to) return "缺少出发/到达城市。";
     // 日期兜底：模型给的日期只在 [今天, 今天+30] 内才采信，否则用明天（防幻觉日期）
-    const fmt = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const now = new Date();
-    const tomorrow = fmt(new Date(now.getTime() + 86_400_000));
-    let date = tomorrow;
-    const md = String(a.date || "");
-    if (/^\d{4}-\d{2}-\d{2}$/.test(md) && md >= fmt(now) && md <= fmt(new Date(now.getTime() + 30 * 86_400_000)))
-      date = md;
+    const date = resolveTravelDate(String(a.date || ""));
     if (mode === "train") {
       const trains = await queryTrains(from, to, date).catch(() => []);
       if (trains.length) {
@@ -159,13 +174,23 @@ async function execTool(call: { id: string; name: string; args: Record<string, u
         const digest = trains
           .map(
             (t) =>
-              `${t.trainNo} ${t.dep}→${t.arr} ${t.prices?.slice(0, 3).map((p) => `${p.label}¥${p.price}`).join(" ") || "无价"}`
+              `${t.trainNo} ${t.dep}→${t.arr} ${
+                t.prices
+                  ?.slice(0, 3)
+                  .map((p) => `${p.label}¥${p.price}`)
+                  .join(" ") || "无价"
+              }`
           )
           .join("；");
         return `已渲染 ${date} ${from}→${to} 实时车次卡片（12306 官网），共 ${trains.length} 趟。完整车次数据（时刻+各席别票价）：${digest}。若用户给了时间/预算/偏好约束，请从中挑出最合适的 1-2 趟，引用具体车次号与票价并说明理由；提醒余票与票价实时变动、以官网为准。`;
       }
       const rs = await searchWeb(`${from} 到 ${to} 火车 高铁 车次`, 4);
-      return `12306 没查到 ${from}→${to} 当日直达车次。网页参考：${rs.map((r) => `${r.title}：${r.snippet}`).join("；").slice(0, 400) || "无"}。请告知用户可考虑中转或换日期。`;
+      return `12306 没查到 ${from}→${to} 当日直达车次。网页参考：${
+        rs
+          .map((r) => `${r.title}：${r.snippet}`)
+          .join("；")
+          .slice(0, 400) || "无"
+      }。请告知用户可考虑中转或换日期。`;
     }
     const rs = await searchWeb(
       mode === "plane" ? `${from} 到 ${to} 航班 直飞` : `${from} 到 ${to} 汽车 客运 班次`,
@@ -181,119 +206,181 @@ async function execTool(call: { id: string; name: string; args: Record<string, u
   return "未知工具";
 }
 
+/**
+ * 对话主接口：SSE 流式响应。
+ * 事件协议（每行 `data: {json}`，空行分隔）：
+ *   {t:"meta", session_id}          会话就绪（最先推送）
+ *   {t:"status", text}              阶段提示（检索/工具执行中）
+ *   {t:"delta", text}               回复文本块（实时上屏）
+ *   {t:"card", card}                工具产出的卡片（行程/博物馆/车次/照片…）
+ *   {t:"done", session_id, reply, cards}  收尾（reply 为全文，cards 为全部卡片）
+ *   {t:"error", message}            失败
+ */
 export async function POST(req: Request) {
-  try {
-    const body = await req.json();
-    const message = String(body.message || "").trim();
-    if (!message) return NextResponse.json({ error: "空消息" }, { status: 400 });
-    const db = getDb();
-    let sid = body.session_id as string | undefined;
-    if (!sid || !db.prepare("SELECT id FROM sessions WHERE id=?").get(sid)) {
-      sid = uid();
-      db.prepare("INSERT INTO sessions(id, kind, title) VALUES(?,?,?)").run(sid, "chat", message.slice(0, 24));
-    }
-    db.prepare("INSERT INTO messages(session_id, role, content) VALUES(?,?,?)").run(sid, "user", message);
-    const hist = db
-      .prepare("SELECT role, content FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 11")
-      .all(sid) as { role: string; content: string }[];
-    hist.reverse();
-
-    const cards: Card[] = [];
-    // 联网知识补全：问到未覆盖的城市 → 检索 → 入知识库 + 图谱（限时，失败不阻塞）
-    const hitCity = GAZETTEER.find((g) => message.includes(g.name));
-    let webNote = "";
-    if (hitCity) {
-      try {
-        const snippets = await Promise.race([
-          enrichCityFromWeb(hitCity.id),
-          new Promise<null>((res) => setTimeout(() => res(null), 15_000)),
-        ]);
-        if (snippets?.length) {
-          webNote =
-            `【联网检索】${hitCity.name}\n` +
-            snippets.map((s) => "- " + s).join("\n") +
-            `\n以上是刚检索到并已并入知识库的最新资料，请据此回答关于${hitCity.name}的问题，语气自然，不必声明检索过程。`;
-        }
-      } catch {
-        /* 检索失败不阻塞对话 */
-      }
-    }
-
-    const msgs: ChatMsg[] = [
-      {
-        role: "system" as const,
-        content:
-          SYSTEM +
-          `\n今天日期：${new Date().toISOString().slice(0, 10)}` +
-          "\n" +
-          buildInjectedContext() +
-          `\n可用博物馆 slug：${MUSEUMS.map((m) => `${m.name}=${m.slug}`).join("、")}`,
-      },
-      ...hist.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
-    ];
-    if (webNote) msgs.push({ role: "system", content: webNote });
-
-    let reply = "";
-    for (let i = 0; i < 4; i++) {
-      const r = await chat(msgs, { tools: TOOLS });
-      if (r.toolCall) {
-        const result = await execTool(r.toolCall, cards);
-        msgs.push({ role: "assistant", content: "", tool_call: r.toolCall });
-        msgs.push({ role: "tool", content: result, name: r.toolCall.id });
-        continue;
-      }
-      reply = r.content;
-      break;
-    }
-    if (!reply) reply = "我在听，再和我说说你的想法 🦋";
-
-    // 照片兜底：用户有看图意图、但模型没调用 show_photos 时，服务端自动补卡
-    const photoIntent = /照片|图片|实拍|有图|图呢|配图|看照片/.test(message);
-    if (photoIntent && !cards.some((c) => c.type === "photos")) {
-      const ENT_RE = /[一-龥]{2,10}?(?:博物馆|博物院|纪念馆|美术馆|楼|阁|塔|寺|祠|大桥|江滩|巷|老街|遗址|陵|公园|湖|山)/;
-      const ent = ENT_RE.exec(message);
-      // 无后缀实体/城市名时，剥掉看图意图词取名词短语（如「热干面」）
-      const stripped = message
-        .replace(/(的照片|的图片|实拍图?|给我看看|看看|给我|一张|几张|照片|图片|呢|啊|吗|吧|，|。|,|？|!|！)/g, "")
-        .trim();
-      let q = ent?.[0] || hitCity?.name || (stripped.length >= 2 && !/照片|图片/.test(stripped) ? stripped.slice(0, 12) : "");
-      // 追问无主体（「有照片吗」「照片呢」）→ 从近到远扫最近几轮对话找主体
-      if (!q) {
-        for (let i = hist.length - 1; i >= 0 && !q; i--) {
-          const c = hist[i].content;
-          const e = ENT_RE.exec(c);
-          // 含「的」的匹配多为碎句（如「星海广场的天鹅湖」），不如用城市名
-          const entity = e && !e[0].includes("的") && e[0].length >= 3 ? e[0] : "";
-          const g = GAZETTEER.find((g2) => c.includes(g2.name));
-          q = entity || g?.name || "";
-        }
-      }
-      if (q) {
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const emit = (obj: Record<string, unknown>) => {
         try {
-          let photos = await searchImages(q, 4);
-          // 裸城市名可能无结果，补「风景」后缀重试一次
-          if (!photos.length && q.length <= 6) photos = await searchImages(q + " 风景", 4);
-          if (photos.length) cards.push({ type: "photos", title: `${q} 实拍`, photos });
+          controller.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
         } catch {
-          /* 兜底失败不阻塞 */
+          /* 客户端已断开，静默停推 */
+        }
+      };
+      const t0 = Date.now();
+      const reqId = uid();
+      try {
+        const body = await req.json();
+        const message = String(body.message || "").trim();
+        if (!message) {
+          emit({ t: "error", message: "空消息" });
+          return;
+        }
+        const db = getDb();
+        let sid = body.session_id as string | undefined;
+        if (!sid || !db.prepare("SELECT id FROM sessions WHERE id=?").get(sid)) {
+          sid = uid();
+          db.prepare("INSERT INTO sessions(id, kind, title) VALUES(?,?,?)").run(
+            sid,
+            "chat",
+            message.slice(0, 24)
+          );
+        }
+        db.prepare("INSERT INTO messages(session_id, role, content) VALUES(?,?,?)").run(sid, "user", message);
+        emit({ t: "meta", session_id: sid });
+        const hist = db
+          .prepare("SELECT role, content FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 11")
+          .all(sid) as { role: string; content: string }[];
+        hist.reverse();
+
+        const cards: Card[] = [];
+        // 联网知识补全：问到未覆盖的城市 → 检索 → 入知识库 + 图谱（6s 限时 + 30 分钟缓存，失败不阻塞）
+        const hitCity = GAZETTEER.find((g) => message.includes(g.name));
+        let webNote = "";
+        if (hitCity) {
+          emit({ t: "status", text: `正在检索${hitCity.name}的最新资料…` });
+          try {
+            const snippets = await Promise.race([
+              enrichCityCached(hitCity.id),
+              new Promise<null>((res) => setTimeout(() => res(null), 6_000)),
+            ]);
+            if (snippets?.length) {
+              webNote =
+                `【联网检索】${hitCity.name}\n` +
+                snippets.map((s) => "- " + s).join("\n") +
+                `\n以上是刚检索到并已并入知识库的最新资料，请据此回答关于${hitCity.name}的问题，语气自然，不必声明检索过程。`;
+            }
+          } catch {
+            /* 检索失败不阻塞对话 */
+          }
+        }
+
+        const msgs: ChatMsg[] = [
+          {
+            role: "system" as const,
+            content:
+              SYSTEM +
+              `\n今天日期：${new Date().toISOString().slice(0, 10)}` +
+              "\n" +
+              buildInjectedContext() +
+              `\n可用博物馆 slug：${MUSEUMS.map((m) => `${m.name}=${m.slug}`).join("、")}`,
+          },
+          ...hist.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+        ];
+        if (webNote) msgs.push({ role: "system", content: webNote });
+
+        // 主循环：最多 4 轮工具调用；每轮文本实时流式推送，卡片产出即时下发
+        let allText = "";
+        const appendText = (s: string) => {
+          if (s) allText += (allText ? "\n\n" : "") + s;
+        };
+        for (let i = 0; i < 4; i++) {
+          const r = await chatStream(msgs, { tools: TOOLS }, (chunk) => emit({ t: "delta", text: chunk }));
+          if (r.toolCall) {
+            appendText(r.content);
+            emit({ t: "status", text: TOOL_STATUS[r.toolCall.name] || "正在处理…" });
+            const before = cards.length;
+            const tTool = Date.now();
+            const result = await execTool(r.toolCall, cards);
+            logEvent("tool", {
+              reqId,
+              name: r.toolCall.name,
+              ms: Date.now() - tTool,
+              cards: cards.length - before,
+            });
+            for (const c of cards.slice(before)) emit({ t: "card", card: c });
+            msgs.push({ role: "assistant", content: "", tool_call: r.toolCall });
+            msgs.push({ role: "tool", content: result, name: r.toolCall.id });
+            continue;
+          }
+          appendText(r.content);
+          break;
+        }
+        const reply = allText.trim() ? allText : "我在听，再和我说说你的想法 🦋";
+
+        // 照片兜底：用户有看图意图、但模型没调用 show_photos 时，服务端自动补卡
+        const photoIntent = /照片|图片|实拍|有图|图呢|配图|看照片/.test(message);
+        if (photoIntent && !cards.some((c) => c.type === "photos")) {
+          const q = findPhotoSubject(message, hist);
+          if (q) {
+            try {
+              let photos = await searchImages(q, 4);
+              // 裸城市名可能无结果，补「风景」后缀重试一次
+              if (!photos.length && q.length <= 6) photos = await searchImages(q + " 风景", 4);
+              if (photos.length) {
+                const card: Card = { type: "photos", title: `${q} 实拍`, photos };
+                cards.push(card);
+                emit({ t: "card", card });
+              }
+            } catch {
+              /* 兜底失败不阻塞 */
+            }
+          }
+        }
+        // 博物馆卡兜底：消息点名馆藏博物馆、模型却没调工具时自动补卡（与照片兜底同理）
+        if (!cards.some((c) => c.type === "museum") && /博物馆|博物院/.test(message)) {
+          const m = MUSEUMS.find((mm) => message.includes(mm.name));
+          if (m) {
+            const card: Card = { type: "museum", museum: m };
+            cards.push(card);
+            emit({ t: "card", card });
+          }
+        }
+        // 图谱生长 Workflow：后台异步跑（LLM 富化不阻塞对话回复）
+        void import("@/lib/atlas-store")
+          .then((m) => m.runAtlasWorkflow(message + "\n" + reply))
+          .catch(() => {
+            /* 图谱吸收失败不影响对话 */
+          });
+        db.prepare("INSERT INTO messages(session_id, role, content, meta) VALUES(?,?,?,?)").run(
+          sid,
+          "assistant",
+          reply,
+          JSON.stringify(cards)
+        );
+        logEvent("chat_done", { reqId, ms: Date.now() - t0, cards: cards.length, reply_len: reply.length });
+        emit({ t: "done", session_id: sid, reply, cards });
+      } catch (e) {
+        logEvent(
+          "chat_error",
+          { reqId, ms: Date.now() - t0, err: e instanceof Error ? e.message : String(e) },
+          "error"
+        );
+        emit({ t: "error", message: e instanceof Error ? e.message : "服务异常" });
+      } finally {
+        try {
+          controller.close();
+        } catch {
+          /* 已关闭 */
         }
       }
-    }
-    // 图谱生长 Workflow：后台异步跑（LLM 富化不阻塞对话回复）
-    void import("@/lib/atlas-store")
-      .then((m) => m.runAtlasWorkflow(message + "\n" + reply))
-      .catch(() => {
-        /* 图谱吸收失败不影响对话 */
-      });
-    db.prepare("INSERT INTO messages(session_id, role, content, meta) VALUES(?,?,?,?)").run(
-      sid,
-      "assistant",
-      reply,
-      JSON.stringify(cards)
-    );
-    return NextResponse.json({ session_id: sid, reply, cards });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "服务异常";
-    return NextResponse.json({ error: msg }, { status: 500 });
-  }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }

@@ -25,9 +25,7 @@ export function addNote(
 ): number {
   const db = getDb();
   const r = db
-    .prepare(
-      "INSERT INTO memory_entries(layer, title, content, topic, source, dream_id) VALUES(?,?,?,?,?,?)"
-    )
+    .prepare("INSERT INTO memory_entries(layer, title, content, topic, source, dream_id) VALUES(?,?,?,?,?,?)")
     .run(layer, title, content, topic ?? null, source, dreamId ?? null);
   return Number(r.lastInsertRowid);
 }
@@ -38,7 +36,9 @@ export function activeEntries(layer?: Layer): MemoryEntry[] {
     return db
       .prepare("SELECT * FROM memory_entries WHERE status='active' AND layer=? ORDER BY id")
       .all(layer) as unknown as MemoryEntry[];
-  return db.prepare("SELECT * FROM memory_entries WHERE status='active' ORDER BY id").all() as unknown as MemoryEntry[];
+  return db
+    .prepare("SELECT * FROM memory_entries WHERE status='active' ORDER BY id")
+    .all() as unknown as MemoryEntry[];
 }
 
 /** 简单关键词检索：按词匹配标题/内容，返回 top N */
@@ -101,7 +101,13 @@ export function searchKnowledge(query: string): string {
 // ---------- 隐式行为信号 ----------
 export type SignalKind = "view" | "expand" | "dwell" | "regenerate" | "mention";
 
-export function recordSignal(kind: SignalKind | string, item: string, city?: string, type?: string, meta?: string) {
+export function recordSignal(
+  kind: SignalKind | string,
+  item: string,
+  city?: string,
+  type?: string,
+  meta?: string
+) {
   getDb()
     .prepare("INSERT INTO signals(kind, item, city, type, meta) VALUES(?,?,?,?,?)")
     .run(kind, item, city ?? null, type ?? null, meta ?? null);
@@ -117,9 +123,7 @@ export interface SignalRow {
 }
 
 export function recentSignals(n = 300): SignalRow[] {
-  return getDb()
-    .prepare("SELECT * FROM signals ORDER BY id DESC LIMIT ?")
-    .all(n) as unknown as SignalRow[];
+  return getDb().prepare("SELECT * FROM signals ORDER BY id DESC LIMIT ?").all(n) as unknown as SignalRow[];
 }
 
 /** 从隐式信号中潜移默化地学习：展开=强兴趣，停留/提及=弱兴趣 */
@@ -137,7 +141,10 @@ export function learnFromSignals(): { liked_items: string[]; liked_cities: strin
     if (s.type) typeScore.set(s.type, (typeScore.get(s.type) || 0) + w);
   }
   const top = (m: Map<string, number>, n: number) =>
-    [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
+    [...m.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, n)
+      .map(([k]) => k);
   const patch = {
     liked_items: top(score, 8),
     liked_cities: top(cityScore, 4),
@@ -152,8 +159,7 @@ export type Taste = Record<string, unknown>;
 
 export function getTaste(): Taste {
   const row = getDb().prepare("SELECT value FROM taste WHERE key='profile'").get() as
-    | { value: string }
-    | undefined;
+    { value: string } | undefined;
   try {
     return row ? JSON.parse(row.value) : {};
   } catch {
@@ -185,7 +191,9 @@ export interface Skill {
 }
 
 export function activeSkills(): Skill[] {
-  return getDb().prepare("SELECT * FROM skills ORDER BY score DESC, times_used DESC").all() as unknown as Skill[];
+  return getDb()
+    .prepare("SELECT * FROM skills ORDER BY score DESC, times_used DESC")
+    .all() as unknown as Skill[];
 }
 
 export function upsertSkill(name: string, trigger: string, content: string, scoreDelta = 0.1) {
@@ -213,7 +221,12 @@ export function seedIfNeeded() {
   const count = (db.prepare("SELECT COUNT(*) c FROM memory_entries").get() as { c: number }).c;
   if (count > 0) return;
   // 启动上下文
-  addNote("context", "索引", "本馆知识库覆盖：故宫、国博、陕历博、苏博、湘博、上博；城市：北京/西安/苏州/长沙/上海。用户画像与笔记见其余层。", "seed");
+  addNote(
+    "context",
+    "索引",
+    "本馆知识库覆盖：故宫、国博、陕历博、苏博、湘博、上博；城市：北京/西安/苏州/长沙/上海。用户画像与笔记见其余层。",
+    "seed"
+  );
   // wiki：每个博物馆一条
   for (const m of MUSEUMS) {
     addNote(
@@ -224,6 +237,12 @@ export function seedIfNeeded() {
       m.city
     );
   }
-  addNote("note", "北京 citywalk 经验", "景山万春亭看故宫日落是公认机位，冬季 17:00 左右到场。", "seed", "北京");
+  addNote(
+    "note",
+    "北京 citywalk 经验",
+    "景山万春亭看故宫日落是公认机位，冬季 17:00 左右到场。",
+    "seed",
+    "北京"
+  );
   addNote("note", "西安节奏", "兵马俑体量极大，安排整天并请讲解；陕历博与城墙可同日。", "seed", "西安");
 }
