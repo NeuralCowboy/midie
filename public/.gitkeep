@@ -1,0 +1,1 @@
+# 占位：public/ 为空的静态资源目录（git 不跟踪空目录，Docker COPY 需要它存在）
