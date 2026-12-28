@@ -1,0 +1,17 @@
+#!/bin/sh
+# pre-commit：快速拦截——类型检查 + 单元测试（约 5s）
+# 找不到 node/npm 时警告放行（新环境首次 clone），装了依赖就严格拦截
+if ! command -v node >/dev/null 2>&1; then
+  echo "[midie pre-commit] 跳过：PATH 里没有 node"
+  exit 0
+fi
+echo "[midie pre-commit] typecheck + unit tests..."
+if ! npm run --silent typecheck >/dev/null 2>&1; then
+  echo "[midie pre-commit] ✗ typecheck 未通过，修复后再提交（npm run typecheck 看详情）"
+  exit 1
+fi
+if ! npm test --silent >/dev/null 2>&1; then
+  echo "[midie pre-commit] ✗ 单元测试未通过（npm test 看详情）"
+  exit 1
+fi
+exit 0

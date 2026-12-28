@@ -1,6 +1,6 @@
 {
   "name": "midie",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "迷蝶 MiDie - 会做梦的文旅智能伙伴：行程规划 + 博物馆深度内容 + 自进化记忆",
   "scripts": {
@@ -12,6 +12,7 @@
     "test:smoke": "node test/smoke.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "prepare": "git config core.hooksPath .githooks",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "verify": "npm run typecheck && npm run lint && npm test && npm run test:smoke"

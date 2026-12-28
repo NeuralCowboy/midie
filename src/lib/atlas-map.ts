@@ -351,6 +351,7 @@ export const GAZETTEER: { id: string; name: string; lng: number; lat: number }[]
   { id: "nanning", name: "南宁", lng: 108.37, lat: 22.82 },
   { id: "haikou", name: "海口", lng: 110.35, lat: 20.02 },
   { id: "shenzhen", name: "深圳", lng: 114.06, lat: 22.54 },
+  { id: "guangzhou", name: "广州", lng: 113.26, lat: 23.13 },
   { id: "tianjin", name: "天津", lng: 117.2, lat: 39.13 },
   { id: "xuzhou", name: "徐州", lng: 117.28, lat: 34.26 },
   { id: "wenzhou", name: "温州", lng: 120.69, lat: 28.0 },

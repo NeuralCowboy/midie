@@ -53,9 +53,10 @@ function inlineMd(s: string): React.ReactNode[] {
 }
 
 function MdText({ text }: { text: string }) {
-  return (
-    <div className="md">
-      {text.split("\n").map((raw, i) => {
+  // 解析结果缓存：流式时同一前缀不重复拆行/内联解析
+  const nodes = React.useMemo(
+    () =>
+      text.split("\n").map((raw, i) => {
         const ln = mdLine(raw);
         if (ln.kind === "gap") return <div key={i} className="md-gap" />;
         if (ln.kind === "skip") return null;
@@ -96,10 +97,38 @@ function MdText({ text }: { text: string }) {
             {inlineMd(ln.text)}
           </div>
         );
-      })}
+      }),
+    [text]
+  );
+  return <div className="md">{nodes}</div>;
+}
+
+/** 历史消息行：memo 后流式 delta 只重渲染当前流式气泡，历史行零成本 */
+const MessageRow = React.memo(function MessageRow({ m }: { m: Msg }) {
+  return (
+    <div className={`msg ${m.role === "user" ? "user" : "ai"}`}>
+      <div className="avatar">{m.role === "user" ? "我" : <Butterfly size={16} />}</div>
+      <div className="bubble">
+        {m.role === "assistant" ? (
+          m.instant ? (
+            <MdText text={m.content} />
+          ) : (
+            <Typewriter text={m.content} />
+          )
+        ) : (
+          m.content
+        )}
+        {!!m.cards?.length && (
+          <div className="cards-slot">
+            {m.cards.map((c, j) => (
+              <CardView card={c} key={j} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
-}
+});
 
 const SUGGESTIONS = [
   "帮我规划一个北京 3 天的行程",
@@ -203,6 +232,15 @@ export default function ChatPage() {
       let buf = "";
       let finalReply = "";
       let finalCards: ChatCard[] | null = null;
+      // delta 合并渲染：高频到达的 delta 攒到下一帧一次性 setState，避免 O(事件数) 次整页渲染
+      let raf = 0;
+      const flush = () => {
+        raf = 0;
+        setStream({ ...acc });
+      };
+      const schedule = () => {
+        if (!raf) raf = requestAnimationFrame(flush);
+      };
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -230,15 +268,15 @@ export default function ChatPage() {
             if (ev.session_id) localStorage.setItem("midie_sid", ev.session_id);
           } else if (ev.t === "status") {
             acc.status = String(ev.text || "");
-            setStream({ ...acc });
+            schedule();
           } else if (ev.t === "delta") {
             acc.content += String(ev.text || "");
             acc.status = "";
-            setStream({ ...acc });
+            schedule();
           } else if (ev.t === "card") {
             if (ev.card) {
               acc.cards = [...acc.cards, ev.card];
-              setStream({ ...acc });
+              schedule();
             }
           } else if (ev.t === "done") {
             finalReply = String(ev.reply || "");
@@ -248,6 +286,7 @@ export default function ChatPage() {
           }
         }
       }
+      if (raf) cancelAnimationFrame(raf);
       // done 事件为准；连接被掐断时退回已累积的流式内容
       if (finalReply || (finalCards && finalCards.length) || acc.content || acc.cards.length) {
         commit(finalReply || acc.content, finalCards ?? acc.cards);
@@ -300,27 +339,7 @@ export default function ChatPage() {
         ) : (
           <div className="chat-col">
             {msgs.map((m, i) => (
-              <div className={`msg ${m.role === "user" ? "user" : "ai"}`} key={i}>
-                <div className="avatar">{m.role === "user" ? "我" : <Butterfly size={16} />}</div>
-                <div className="bubble">
-                  {m.role === "assistant" ? (
-                    m.instant ? (
-                      <MdText text={m.content} />
-                    ) : (
-                      <Typewriter text={m.content} />
-                    )
-                  ) : (
-                    m.content
-                  )}
-                  {!!m.cards?.length && (
-                    <div className="cards-slot">
-                      {m.cards.map((c, j) => (
-                        <CardView card={c} key={j} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <MessageRow m={m} key={i} />
             ))}
             {(loading || stream) && (
               <div className="msg ai">

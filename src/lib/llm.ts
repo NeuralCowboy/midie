@@ -1,4 +1,18 @@
 import { getSettings } from "./db";
+import {
+  composeKbAnswer,
+  composeMuseumSummary,
+  composePlanSummary,
+  detectCities,
+  hasPhotoIntent,
+  hasPlanIntent,
+  hasTransportIntent,
+  isSelfQuestion,
+  matchMuseumSlug,
+  parseTransport,
+  parseTripDays,
+} from "./demo-brain";
+import { findPhotoSubject } from "./photo-subject";
 
 export interface ChatMsg {
   role: "system" | "user" | "assistant" | "tool";
@@ -413,60 +427,73 @@ export function extractJson(text: string): unknown {
 }
 
 // ---------- Demo 模式（无 API key 也可完整体验） ----------
+// 意图路由与解析全部走 demo-brain 纯函数（有单测锁行为）；命不中就追问，绝不给错答案。
 async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmResult> {
   const last = messages[messages.length - 1];
-  // 上一轮是 tool 结果 → 按工具类型生成总结性回复
+  const tc = (id: string, name: string, args: Record<string, unknown>): LlmResult => ({
+    content: "",
+    toolCall: { id, name, args },
+  });
+  // 上一轮是 tool 结果 → 基于工具真实数据编排总结
   if (last?.role === "tool") {
     const tn = messages[messages.length - 2]?.tool_call?.name;
     if (tn === "remember")
       return { content: "好的，我记住了 ✨ 这条已写入记忆笔记，今晚做梦时我会把它沉淀进你的偏好画像。" };
-    if (tn === "museum_profile")
+    if (tn === "museum_profile") return { content: composeMuseumSummary(last.content) };
+    if (tn === "generate_itinerary") {
+      // 用 plan_id 取回真实行程逐日编排（动态 import 避免 llm↔planner 顶层循环）
+      const pm = last.content.match(/plan_id=(\S+?)。/);
+      if (pm) {
+        const { getPlan } = await import("./planner");
+        const p = getPlan(pm[1]);
+        if (p) return { content: composePlanSummary(p.itinerary) };
+      }
+      return { content: DEMO_TOOL_SUMMARY };
+    }
+    if (tn === "show_photos")
+      return { content: "照片卡片在上面 📷 点开可以看大图。配置大模型后，我能结合照片逐张讲细节。" };
+    if (tn === "query_transport") {
+      const cm = last.content.match(/共 (\d+) 趟/);
       return {
         content:
-          "上面是这座博物馆的深度卡片 ✨ 文物故事、推荐路线和实用提示都在里面。想把它排进行程，告诉我城市和天数就好。",
+          (cm ? `查到 ${cm[1]} 趟实时车次 🚄\n` : "") +
+          "卡片里有时刻与各席别余票。告诉我时间或预算偏好，我帮你挑最合适的车次。\n（余票票价实时变动，以 12306 官网为准）",
       };
-    if (tn === "search_knowledge")
-      return { content: "根据我的知识库：\n\n" + last.content.replace(/【|】/g, "").slice(0, 600) };
-    if (tn === "show_photos")
-      return { content: "照片卡片在上面 📷 配置大模型后，我可以结合照片为你详细讲解每一张的细节。" };
-    if (tn === "query_transport")
-      return {
-        content: "车次卡片在上面 🚄 数据来自 12306 官网实时余票。挑好车次告诉我，我可以顺路把它排进行程。",
-      };
+    }
+    if (tn === "search_knowledge") {
+      const composed = composeKbAnswer(last.content);
+      if (composed)
+        return {
+          content: composed + "\n\n（以上来自我的知识库。配置大模型后，我可以讲得更深、答得更自由。）",
+        };
+    }
     return { content: DEMO_TOOL_SUMMARY };
   }
-  const q = (last?.content || "").toLowerCase();
-  // 城际交通问题 → 优先走车次工具（demo 模式同样打真实 12306 接口）
-  if (
-    tools?.some((t) => t.name === "query_transport") &&
-    /车次|高铁|火车|机票|航班|客运|汽车|怎么去|如何到|怎样到/.test(q)
-  ) {
-    const CITIES = [
-      "北京",
-      "上海",
-      "广州",
-      "武汉",
-      "西安",
-      "长沙",
-      "苏州",
-      "杭州",
-      "成都",
-      "重庆",
-      "南京",
-      "天津",
-      "郑州",
-    ];
-    const found = CITIES.filter((c) => q.includes(c));
-    return {
-      content: "",
-      toolCall: {
-        id: "demo_tc_4",
-        name: "query_transport",
-        args: { from: found[0] || "北京", to: found[1] || "上海" },
-      },
-    };
+  const q = String(last?.content || "");
+  const has = (name: string) => tools?.some((t) => t.name === name);
+
+  // 1) 城际交通：解析出两城就打真实 12306；解析不出追问，不猜默认城市
+  if (has("query_transport") && hasTransportIntent(q)) {
+    const tp = parseTransport(q);
+    if (tp)
+      return tc("demo_tc_t", "query_transport", {
+        from: tp.from,
+        to: tp.to,
+        mode: tp.mode,
+        ...(tp.date ? { date: tp.date } : {}),
+      });
+    return { content: "告诉我出发地和目的地（比如「武汉到长沙」），我就能查实时车次 🚄" };
   }
-  // 联网检索到了新城市资料（chat 路由注入）→ 演示模式也基于检索结果回答
+  // 2) 照片意图：演示模式同样直连真实图搜
+  if (has("show_photos") && hasPhotoIntent(q)) {
+    const subject = findPhotoSubject(
+      q,
+      messages.slice(0, -1).filter((m) => m.role !== "system") as { role: string; content: string }[]
+    );
+    if (subject) return tc("demo_tc_p", "show_photos", { query: subject, title: `${subject} 实拍` });
+    return { content: "想看哪座城或哪个景点的照片？告诉我名字就行 📷" };
+  }
+  // 3) 联网检索到了未覆盖城市的资料（chat 路由注入）→ 基于检索结果回答
   const webSys = messages.find((m) => m.role === "system" && m.content.includes("【联网检索】"));
   if (webSys) {
     const block = webSys.content.split("【联网检索】")[1] || "";
@@ -483,51 +510,29 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
         `\n\n想让我基于这些排一份行程吗？告诉我天数就好。（演示模式基于检索摘要；配置大模型后可深度定制）`,
     };
   }
-  const has = (name: string) => tools?.some((t) => t.name === name);
-  if (
-    has("generate_itinerary") &&
-    /规划|行程|旅行|旅游|玩|几天|[1-7一二三四五六七]\s*天|plan|trip|itinerary/i.test(q)
-  ) {
-    const city = /西安|xian/.test(q)
-      ? "西安"
-      : /苏州|suzhou/.test(q)
-        ? "苏州"
-        : /长沙|changsha/.test(q)
-          ? "长沙"
-          : /上海|shanghai/.test(q)
-            ? "上海"
-            : "北京";
-    const CN_NUM: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7 };
-    const dm = q.match(/([1-7一二三四五六七])\s*天/);
-    const days = dm ? (CN_NUM[dm[1]] ?? Number(dm[1])) : 2;
-    return {
-      content: "",
-      toolCall: { id: "demo_tc_1", name: "generate_itinerary", args: { city, days, interests: [] } },
-    };
+  // 4) 行程：识别出城市才编排（全 gazetteer 城市皆可），识别不出追问——不再默认北京
+  if (has("generate_itinerary") && hasPlanIntent(q)) {
+    const cities = detectCities(q);
+    const days = parseTripDays(q) ?? 2;
+    if (!cities.length)
+      return { content: "想去哪座城？告诉我城市名和天数（比如「西安 3 天」），我马上编排 🦋" };
+    return tc("demo_tc_1", "generate_itinerary", { city: cities[0], days });
   }
-  if (
-    has("museum_profile") &&
-    /博物馆|博物院|文物|展品|展览|museum|故宫|国博|陕历博|苏博|湘博|上博/i.test(q)
-  ) {
-    const slug = /故宫|gugong/.test(q)
-      ? "gugong"
-      : /国博|国家博物馆/.test(q)
-        ? "guobo"
-        : /陕历博|陕西历史/.test(q)
-          ? "shanli"
-          : /苏博|苏州博物馆/.test(q)
-            ? "subo"
-            : /湘博|湖南博物/.test(q)
-              ? "xiangbo"
-              : "shangbo";
-    return { content: "", toolCall: { id: "demo_tc_2", name: "museum_profile", args: { slug } } };
+  // 5) 博物馆：命中六馆才出卡；提到博物馆但不在六馆 → 走知识库，绝不给错馆
+  if (/博物馆|博物院|文物|展品|展览|museum/i.test(q)) {
+    const slug = matchMuseumSlug(q);
+    if (slug && has("museum_profile")) return tc("demo_tc_2", "museum_profile", { slug });
   }
-  if (has("remember") && /记住|喜欢|讨厌|不吃|预算/.test(q)) {
-    return {
-      content: "",
-      toolCall: { id: "demo_tc_3", name: "remember", args: { content: last?.content.slice(0, 100) || "" } },
-    };
-  }
+  // 6) 记忆沉淀
+  if (has("remember") && /记住|喜欢|讨厌|不吃|预算/.test(q))
+    return tc("demo_tc_3", "remember", { content: q.slice(0, 100) });
+  // 7) 自我认知/做梦机制 → 直接回答
+  if (isSelfQuestion(q)) return { content: demoReply(q) };
+  if (/梦|dream|进化/.test(q)) return { content: demoReply(q) };
+  if (/记忆|memory/.test(q)) return { content: demoReply(q) };
+  // 8) 其余先查知识库（演示模式也真查库，编排出要点而非套话）
+  if (has("search_knowledge") && q.trim().length >= 2)
+    return tc("demo_tc_k", "search_knowledge", { query: q });
   return { content: demoReply(q) };
 }
 
