@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start -p 3300",
     "serve": "next build && next start -p 3300",
-    "test": "node --test --import ./test/unit/_hooks.mjs test/unit/",
+    "test": "node test/run-unit.mjs",
     "test:smoke": "node test/smoke.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
