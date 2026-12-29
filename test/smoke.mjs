@@ -58,6 +58,28 @@ function check(name, ok, detail = "", soft = false) {
   console.log(`${tag}  ${name}${detail ? "  | " + detail : ""}`);
 }
 
+/**
+ * GitHub Actions 日志需要登录才能看，失败时把挂掉的检查项
+ * 同步成 annotation，运行页上直接可见，方便定位。
+ */
+function annotateFailure(lines) {
+  if (!process.env.GITHUB_ACTIONS) return;
+  const msg = lines
+    .join("\n")
+    .slice(-3000)
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+  console.log(`::error title=Smoke tests failed::${msg}`);
+}
+
+process.on("unhandledRejection", (err) => {
+  const done = results.map((r) => `${r.ok ? "PASS" : r.soft ? "SOFT-FAIL" : "FAIL"}  ${r.name}${r.detail ? "  | " + r.detail : ""}`);
+  annotateFailure([...done, `未捕获异常: ${err?.stack || err}`]);
+  console.error(err);
+  process.exit(1);
+});
+
 // 0. 健康检查
 {
   const { status, data } = await get("/api/health");
@@ -212,4 +234,11 @@ const softFail = results.filter((r) => r.soft && !r.ok).length;
 console.log(
   `\n${pass}/${hard.length} 通过${softFail ? `（另有 ${softFail} 项软断言未过，多为网络依赖）` : ""}`
 );
+if (pass !== hard.length) {
+  annotateFailure(
+    results
+      .filter((r) => !r.ok)
+      .map((r) => `${r.soft ? "SOFT-FAIL" : "FAIL"}  ${r.name}${r.detail ? "  | " + r.detail : ""}`)
+  );
+}
 process.exit(pass === hard.length ? 0 : 1);
