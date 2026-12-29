@@ -61,6 +61,7 @@ export function ItineraryCard({ id, it }: { id: string; it: Itinerary }) {
         <span className="seal">{meta.seal}</span>
       </h3>
       <div className="sub">{it.summary}</div>
+      <a style={{color:"var(--accent, #466d61)"}} href={"/trips?id="+encodeURIComponent(id)}>核验行程 · 锁定与调整 →</a>
       {it.dayPlans.map((d) => (
         <div className="day-block" key={d.day}>
           <div className="day-head">

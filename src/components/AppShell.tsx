@@ -225,6 +225,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               {n.label}
             </Link>
           ))}
+        <Link className="nav-item" href="/trips">◎　旅行工作台</Link>
         </nav>
         <div className="side-status">
           <span className={`dot ${configured ? "on" : ""}`} />

@@ -1,0 +1,103 @@
+.tripscroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  color: #223950;
+}
+.tripdesk {
+  max-width: 890px;
+  margin: auto;
+  padding: 68px 5% 100px;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.tripdesk fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+}
+.tripdesk h1 {
+  margin: 16px 0;
+  font-size: 30px;
+}
+.tripdesk h2 {
+  font-size: 18px;
+  margin: 12px 0;
+}
+.tripdesk p {
+  margin: 8px 0;
+  color: #526178;
+}
+.tripdesk article,
+.tripdesk form,
+.triplink {
+  display: block;
+  padding: 18px 22px;
+  background: #ffffffda;
+  border: 1px solid #dce5eb;
+  border-radius: 18px;
+  margin: 14px 0;
+}
+.tripdesk form,
+.tripfields,
+.tripdesk footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.tripdesk label {
+  font-size: 13px;
+  flex: 1;
+  min-width: 126px;
+}
+.tripdesk input:not([type="checkbox"]) {
+  display: block;
+  padding: 9px;
+  border: 1px solid #ccd7e0;
+  border-radius: 9px;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  background: #fff;
+}
+.tripdesk button {
+  font: inherit;
+  cursor: pointer;
+  color: #27544b;
+  background: #e4f0ec;
+  border-radius: 12px;
+  padding: 8px 14px;
+  border: none;
+  margin: 4px;
+}
+.tripdesk button:disabled {
+  opacity: 0.45;
+}
+.tripdesk .primary {
+  background: #254c68;
+  color: white;
+}
+.tripdesk details {
+  padding: 12px 0;
+  border-top: 1px solid #e4eaed;
+}
+.tripdesk summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.tripdesk aside {
+  color: #9d412a;
+  background: #fff1e9;
+  padding: 8px;
+}
+.tripdesk footer {
+  position: sticky;
+  bottom: 0;
+  justify-content: space-between;
+  background: #f5f8fa;
+  padding: 12px;
+  align-items: center;
+  border-top: 1px solid #c8d8db;
+}

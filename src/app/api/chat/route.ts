@@ -26,6 +26,9 @@ const TOOLS: ToolSpec[] = [
         days: { type: "integer", description: "天数 1-7" },
         interests: { type: "array", items: { type: "string" } },
         pace: { type: "string" },
+        budget: { type: "string", description: "用户明确给出的预算，保留币种和人均或总额口径" },
+        companions: { type: "string", description: "同行人员" },
+        notes: { type: "string", description: "用户提出的必去、禁忌及时间限制" },
       },
       required: ["city", "days"],
     },
@@ -124,6 +127,9 @@ async function execTool(
       days: Number(a.days) || 2,
       interests: a.interests,
       pace: a.pace,
+      budget: typeof call.args.budget === "string" ? call.args.budget : undefined,
+      companions: typeof call.args.companions === "string" ? call.args.companions : undefined,
+      notes: typeof call.args.notes === "string" ? call.args.notes : undefined,
     });
     cards.push({ type: "itinerary", id, itinerary });
     return `已生成行程卡片 plan_id=${id}。请用一两句话向用户介绍亮点，并提醒可点卡片反馈。`;
@@ -287,7 +293,7 @@ export async function POST(req: Request) {
           },
           ...hist.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
         ];
-        if (webNote) msgs.push({ role: "system", content: webNote });
+        if (webNote) msgs.splice(1, 0, { role: "system", content: webNote });
 
         // 主循环：最多 4 轮工具调用；每轮文本实时流式推送，卡片产出即时下发
         let allText = "";
