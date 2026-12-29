@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start -p 3300",
     "serve": "next build && next start -p 3300",
+    "test:travel": "node --import ./test/unit/_hooks.mjs test/travel-bench.mjs",
     "test": "node test/run-unit.mjs",
     "test:smoke": "node test/smoke.mjs",
     "typecheck": "tsc --noEmit",
@@ -15,7 +16,10 @@
     "prepare": "git config core.hooksPath .githooks",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run test:smoke"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run test:smoke",
+    "test:agent": "node --import ./test/unit/_hooks.mjs test/agent.mjs",
+    "test:compare": "node --import ./test/unit/_hooks.mjs test/compare.mjs",
+    "test:live": "node --import ./test/unit/_hooks.mjs test/live.mjs"
   },
   "dependencies": {
     "next": "^15.4.0",

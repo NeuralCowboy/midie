@@ -24,10 +24,12 @@ export function composeMuseumSummary(toolContent: string): string {
 
 /** generate_itinerary 工具返回 → 总结（用真实行程数据逐日编排） */
 export function composePlanSummary(it: Itinerary): string {
+  if (it.dayPlans.length && it.dayPlans.every(
+    d => d.items.length === 1 && d.items[0].title === it.city + "自由漫游"
+  )) return it.summary;
   const lines = it.dayPlans.map(
     (d) =>
       `· Day ${d.day}（${d.theme}）：${d.items
-        .slice(0, 4)
         .map((i) => i.title)
         .join("、")}`
   );

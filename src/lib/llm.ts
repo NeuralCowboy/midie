@@ -36,7 +36,7 @@ export interface LlmResult {
 function needsKey(s: { provider: string; baseUrl: string }): boolean {
   return !(
     s.provider !== "anthropic" &&
-    /^https?:\/\/(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|.*\.local)(:\d+)?/.test(s.baseUrl)
+    /^https?:\/\/(localhost|127(?:\.\d+){3}|0\.0\.0\.0|10(?:\.\d+){3}|192\.168(?:\.\d+){2}|[a-z0-9.-]+\.local)(:\d+)?(?:\/|$)/i.test(s.baseUrl)
   );
 }
 
@@ -495,7 +495,7 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
   }
   // 3) 联网检索到了未覆盖城市的资料（chat 路由注入）→ 基于检索结果回答
   const webSys = messages.find((m) => m.role === "system" && m.content.includes("【联网检索】"));
-  if (webSys) {
+  if (webSys && !hasPlanIntent(q)) {
     const block = webSys.content.split("【联网检索】")[1] || "";
     const cityLine = block.split("\n")[0]?.trim() || "";
     const items = block
@@ -516,7 +516,7 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
     const days = parseTripDays(q) ?? 2;
     if (!cities.length)
       return { content: "想去哪座城？告诉我城市名和天数（比如「西安 3 天」），我马上编排 🦋" };
-    return tc("demo_tc_1", "generate_itinerary", { city: cities[0], days });
+    return tc("demo_tc_1", "generate_itinerary", { city: cities[0], days, notes:q });
   }
   // 5) 博物馆：命中六馆才出卡；提到博物馆但不在六馆 → 走知识库，绝不给错馆
   if (/博物馆|博物院|文物|展品|展览|museum/i.test(q)) {

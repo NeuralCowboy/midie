@@ -1,3 +1,4 @@
+import { reflect } from "../agent/store";
 import { getDb, getSettings, uid } from "./db";
 import { chat, extractJson, isConfigured } from "./llm";
 import {
@@ -35,6 +36,7 @@ export interface DreamReport {
 /** 迷蝶之梦：回放会话与记忆 → 纠错/合并/提升/补缺 → 产出新记忆 */
 export async function runDream(): Promise<DreamReport> {
   const db = getDb();
+  reflect();
   const last = db.prepare("SELECT created_at FROM dream_reports ORDER BY created_at DESC LIMIT 1").get() as
     { created_at: string } | undefined;
   const since = last ? last.created_at : "1970-01-01";
@@ -158,12 +160,6 @@ function demoDream(
       content: "默认节奏适中；博物馆类安排上午，日落机位安排傍晚。",
       reason: "从沉淀技能提升",
     });
-    upsertSkill(
-      "博物馆排期",
-      "规划含博物馆的行程",
-      "博物馆放上午（人少、光线好），下午安排户外或 citywalk，傍晚安排日落机位。",
-      0.1
-    );
   }
   gaps.push("知识库暂缺各城市夜游/夜场信息", "暂无用户实际到访时间数据");
   return {
@@ -191,6 +187,13 @@ export function applyDream(id: string) {
       );
       if (ch.op !== "archive") addNote(ch.layer, ch.title, ch.content, "dream", undefined, id);
     } else if (ch.op === "promote") {
+      if (ch.title === "规划节奏提示")
+        upsertSkill(
+          "博物馆排期",
+          "规划含博物馆的行程",
+          "博物馆放上午（人少、光线好），下午安排户外或 citywalk，傍晚安排日落机位。",
+          0.1
+        );
       addNote("context", ch.title, ch.content, "dream", undefined, id);
     } else {
       addNote(ch.layer, ch.title, ch.content, "dream", undefined, id);
