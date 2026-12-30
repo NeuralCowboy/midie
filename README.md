@@ -1,5 +1,7 @@
 # 迷蝶 MiDie 🦋
 
+[旅行工作台的自动进化与六城测试](docs/自动进化.md) · 打开 /trips 查看换场策略、用时对照及历史决策。
+
 > 会做梦的文旅智能伙伴 —— 行程规划 × 博物馆深度内容 × 真实地图知识图谱 × 自进化记忆
 
 ![stack](https://img.shields.io/badge/stack-Next.js%2015%20%2B%20TypeScript-000?style=flat&logo=next.js)

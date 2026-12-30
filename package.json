@@ -19,7 +19,8 @@
     "verify": "npm run typecheck && npm run lint && npm test && npm run test:smoke",
     "test:agent": "node --import ./test/unit/_hooks.mjs test/agent.mjs",
     "test:compare": "node --import ./test/unit/_hooks.mjs test/compare.mjs",
-    "test:live": "node --import ./test/unit/_hooks.mjs test/live.mjs"
+    "test:live": "node --import ./test/unit/_hooks.mjs test/live.mjs",
+    "test:evolution": "node --import ./test/unit/_hooks.mjs test/evolution.mjs"
   },
   "dependencies": {
     "next": "^15.4.0",
