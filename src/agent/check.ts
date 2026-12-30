@@ -1,6 +1,7 @@
 import type { Itinerary, PlanItem } from "../lib/planner";
 import { CITY_SPOTS } from "../lib/museum-data";
 export type Stop = PlanItem & {
+  estimate?: number;
   locked?: boolean;
   travel?: number;
   fee?: number;

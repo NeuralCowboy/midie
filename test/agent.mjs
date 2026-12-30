@@ -136,3 +136,78 @@ test("开馆前顺延，闭馆前倒排，保留休息时间", () => {
   );
   assert.deepEqual(audit(r.plan).errors, []);
 });
+test("模型返程超时仅纠正一次，纠正失败仍交付带冲突提示的草稿", async () => {
+  const { saveSettings } = await import("../src/lib/db.ts");
+  const original = globalThis.fetch;
+  saveSettings({ provider: "openai", baseUrl: "http://localhost:8000/v1", model: "fixture" });
+  try {
+    for (const fixed of [true, false]) {
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls++;
+        const p = sample();
+        const item = p.dayPlans[0].items[0];
+        p.dayPlans[0].items = [
+          {
+            ...item,
+            duration: fixed && calls === 2 ? "1小时" : "10小时",
+            time: fixed && calls === 2 ? "09:00" : "18:00",
+          },
+        ];
+        return Response.json({ choices: [{ message: { content: JSON.stringify(p) } }] });
+      };
+      const out = await generateItinerary({ city: "西安", days: 1, notes: "最后一天16点前到站" });
+      assert.equal(calls, 2);
+      assert.equal(out.itinerary.summary.startsWith("待调整"), !fixed);
+      assert.equal(load(out.id).audit.errors.includes("末日 · 无法按时到站"), !fixed);
+    }
+  } finally {
+    globalThis.fetch = original;
+    saveSettings({ provider: "demo" });
+  }
+});
+test("跨天暂停、恢复和延误仅移动当日未完成项", async () => {
+  const { transition } = await import("../src/agent/store.ts");
+  const { id } = await generateItinerary({ city: "北京", days: 2 });
+  let r = transition(id, 0, "start", 0);
+  const tomorrow = r.plan.dayPlans[1];
+  r = transition(id, 1, "delay", 20);
+  assert.deepEqual(r.plan.dayPlans[1], tomorrow);
+  r = transition(id, 2, "finish", 180);
+  const first = r.plan.dayPlans[0].items[0];
+  r = transition(id, 3, "pause", 0);
+  assert.throws(() => transition(id, 4, "finish", 60));
+  assert.equal(load(id).history.state, "paused");
+  r = transition(id, 4, "continue", 0);
+  assert.throws(() => transition(id, 4, "continue", 0));
+  while (r.history.done < r.plan.dayPlans[0].items.length) r = transition(id, r.version, "finish", 60);
+  assert.deepEqual(r.plan.dayPlans[0].items[0], first);
+  assert.equal(r.history.done, r.plan.dayPlans[0].items.length);
+  assert.throws(() => commit(id, r.version, r.plan, 0));
+});
+test("实际用时学习、跨行程采用和反例停用", async () => {
+  const { transition } = await import("../src/agent/store.ts");
+  const { toggle } = await import("../src/agent/horizon.ts");
+  getDb().exec("DELETE FROM trip_events; DELETE FROM duration_policy");
+  async function trip(city, minutes) {
+    const { id } = await generateItinerary({ city, days: 4 });
+    transition(id, 0, "start", 0);
+    transition(id, 1, "finish", minutes);
+    reflect();
+    return load(id);
+  }
+  const a = await trip("西安", 200);
+  assert.equal(a.history.lessons.length, 0);
+  const b = await trip("上海", 205);
+  const rule = b.history.lessons[0];
+  assert.equal(rule.extra, 20);
+  assert.equal(rule.before, 25);
+  assert.equal(rule.after, 5);
+  toggle(rule.kind, rule.revision, true);
+  const c = await generateItinerary({ city: "北京", days: 4 });
+  assert.equal(c.itinerary.dayPlans[0].items[0].duration, "200分钟");
+  transition(c.id, 0, "start", 0);
+  transition(c.id, 1, "finish", 180);
+  reflect();
+  assert.equal(load(c.id).history.lessons[0].enabled, 0);
+});

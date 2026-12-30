@@ -54,6 +54,9 @@ export default function Trips() {
       wait(false);
     }
   }
+  const evo = row?.evolution;
+  const steps = p?.dayPlans.flatMap((day) => day.items.map((item) => ({ day: day.day, item }))) || [];
+  const current = steps[row?.history.done || 0];
   const report = trial?.audit || row?.audit;
   const dirty = JSON.stringify(p) !== JSON.stringify(row?.plan);
   const delta: string[] = [];
@@ -130,6 +133,190 @@ export default function Trips() {
                 版本 {row.version}　·　{p.days} 天　{dirty ? "有未保存的调整" : ""}
               </p>
               <p>{p.summary}</p>
+              <article>
+                <h2>
+                  旅程执行 · {row.history.done} / {steps.length}
+                </h2>
+                <progress style={{ width: "100%" }} max={steps.length} value={row.history.done} />
+                {current ? (
+                  <p>
+                    第 {current.day} 天 · {current.item.time}　{current.item.title}　预计{" "}
+                    {current.item.duration}
+                  </p>
+                ) : (
+                  <p>旅行已完成，可在下方复盘用时。</p>
+                )}
+                {dirty && <p>请先预览并保存本次修改，再继续执行。</p>}
+                {row.history.state === "active" ? (
+                  <>
+                    <form
+                      key={row.version}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        run("step", {
+                          event: "finish",
+                          value: Number(new FormData(e.currentTarget).get("actual")),
+                        });
+                      }}
+                    >
+                      <label>
+                        实际停留分钟
+                        <input name="actual" type="number" min="1" max="1440" required />
+                      </label>
+                      <button disabled={dirty} className="primary">
+                        完成并继续
+                      </button>
+                    </form>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        run("step", {
+                          event: "delay",
+                          value: Number(new FormData(e.currentTarget).get("delay")),
+                        });
+                      }}
+                    >
+                      <label>
+                        当前活动延误分钟
+                        <input name="delay" defaultValue="30" type="number" min="1" required />
+                      </label>
+                      <button disabled={dirty || current?.item.locked}>延后并重排今天</button>
+                    </form>
+                    <button disabled={dirty} onClick={() => run("step", { event: "pause" })}>
+                      暂停并保存进度
+                    </button>
+                  </>
+                ) : (
+                  current && (
+                    <button
+                      className="primary"
+                      disabled={dirty}
+                      onClick={() =>
+                        run("step", { event: row.history.state === "ready" ? "start" : "continue" })
+                      }
+                    >
+                      {row.history.state === "ready" ? "开始旅行" : "从断点继续"}
+                    </button>
+                  )
+                )}
+                <details>
+                  <summary>执行记录 · {row.history.events.length}</summary>
+                  {row.history.events.map((e) => (
+                    <p key={e.v}>
+                      V{e.v} ·{" "}
+                      {
+                        { start: "开始", pause: "暂停", continue: "继续", finish: "完成", delay: "延误" }[
+                          e.event
+                        ]
+                      }{" "}
+                      · {e.label} {e.detail}
+                    </p>
+                  ))}
+                </details>
+              </article>
+              {evo && (
+                <article>
+                  <h2>自动进化 · 第 {evo.state.generation} 版</h2>
+                  <h3>换场排程</h3>
+                  <p>
+                    保存含换场冲突的草稿时，对照前移、后移、均摊及其组合。优先消除冲突，再降低总移动分钟数与最大单项移动分钟数之和。每趟同类问题只计一次。
+                  </p>
+                  {row.strategies.map((x) => (
+                    <p key={x.cue}>
+                      {x.cue} · {x.active.join(" → ") || "基础排程"} · {x.candidate.join(" → ")} {x.decision}
+                    </p>
+                  ))}
+                  <h3>停留用时</h3>
+                  <p>
+                    本趟规划 · {evo.used || "旧版行程未参与对照"}　{evo.decision}
+                  </p>
+                  <p>最近决策 · {evo.state.decision}</p>
+                  <p>
+                    参考最近 {evo.state.window}{" "}
+                    趟记录。规划时同步试排，完成后比较总绝对误差。相同策略连续两趟优于基础和当前方案才采用，表现比基础差就退回。
+                  </p>
+                  {[...evo.state.active, ...evo.state.pending].map((r, i) => (
+                    <p key={i}>
+                      {i < evo.state.active.length ? "当前" : "观察中"} · {r.city || "跨城市"} ·{" "}
+                      {
+                        (
+                          { museum: "博物馆", spot: "景点", food: "用餐", experience: "体验" } as Record<
+                            string,
+                            string
+                          >
+                        )[r.kind]
+                      }{" "}
+                      +{r.delta}
+                      {r.mode === "minutes" ? " 分钟" : "%"}（最多增加原时长的一半且不超过一小时）
+                    </p>
+                  ))}
+                  <button
+                    disabled={dirty}
+                    onClick={() =>
+                      run("evolution", {
+                        revision: evo.state.generation,
+                        event: evo.state.paused ? "resume" : "pause",
+                      })
+                    }
+                  >
+                    {evo.state.paused ? "恢复自动进化" : "暂停自动进化"}
+                  </button>
+                  {!evo.state.paused && !!(evo.state.previous.length || evo.state.active.length) && (
+                    <button
+                      disabled={dirty}
+                      onClick={() => run("evolution", { revision: evo.state.generation, event: "rollback" })}
+                    >
+                      切换到上一版用时策略
+                    </button>
+                  )}
+                  {evo.recent.map((r) => (
+                    <details key={r.seq}>
+                      <summary>
+                        第 {r.seq} 趟 · {r.decision}
+                      </summary>
+                      <p>用时预测总绝对误差（分钟，越低越好）</p>
+                      {r.scores.map((t) => (
+                        <div key={t.name}>
+                          {t.name}　{t.loss}
+                        </div>
+                      ))}
+                    </details>
+                  ))}
+                </article>
+              )}
+              <article>
+                <h2>跨旅行学习 · 实际用时</h2>
+                <p>手动启用的用时规则优先，已调整的活动不会再次加时。</p>
+                <p>完成活动后记录误差。至少两次旅行有同类记录时，使用最后一趟检验之前学到的调整幅度。</p>
+                {row.history.evidence.map((e) => (
+                  <p key={String(e.kind)}>
+                    {String(e.kind)} · {Number(e.trips)} 趟旅行 · {Number(e.n)} 次观察
+                  </p>
+                ))}
+                <button disabled={dirty} onClick={() => run("reflect")}>
+                  从执行记录复盘
+                </button>
+                {row.history.lessons.map((l) => (
+                  <div key={l.kind + l.revision}>
+                    <p>
+                      {l.kind} · 第 {l.revision} 条样本 · 建议增加 {l.extra} 分钟。最近一趟 {l.count}{" "}
+                      项绝对误差合计 {l.before} → {l.after} 分钟
+                    </p>
+                    <button
+                      disabled={
+                        dirty ||
+                        (!l.enabled &&
+                          row.history.evidence.some((e) => e.kind === l.kind && Number(e.n) > l.revision))
+                      }
+                      onClick={() =>
+                        run("policy", { kind: l.kind, revision: l.revision, enable: !l.enabled })
+                      }
+                    >
+                      {l.enabled ? "停用本规则" : "用于下一次规划"}
+                    </button>
+                  </div>
+                ))}
+              </article>
               {p.earliest && <p>每日最早出发 {p.earliest}</p>}
               <small>
                 {row.nodes.map((n) => String(n.node)).join("　/　")}　{row.requirements.notes}
@@ -312,6 +499,13 @@ export default function Trips() {
                 <h2>
                   {trial ? "预览" : dirty ? "上次保存" : "当前版本"} · 已知费用 ¥{report.cost}
                 </h2>
+                <strong>
+                  {report.errors.length
+                    ? "存在冲突，请调整"
+                    : report.unknown.length
+                      ? "草稿 · 仍需核实"
+                      : "已填约束通过"}
+                </strong>
                 {report.errors.map((s, i) => (
                   <aside key={i}>{s}</aside>
                 ))}

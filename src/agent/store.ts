@@ -1,3 +1,6 @@
+import { schedule, library } from "./strategies";
+import { evolution, evaluateEvolution } from "./evolution";
+import { progress, advance, learn, type EventKind } from "./horizon";
 import { CITY_SPOTS } from "../lib/museum-data";
 import { getDb } from "../lib/db";
 import { probe, shape, audit, type Journey } from "./check";
@@ -24,6 +27,9 @@ export function load(id: string, v?: number) {
   const plan = JSON.parse(String(row?.body ?? orig.content)) as Journey;
   shape(plan, plan.city, plan.days);
   return {
+    strategies: library(),
+    history: progress(id),
+    evolution: evolution(id),
     alternatives: CITY_SPOTS[plan.city] || [],
     id,
     plan,
@@ -36,12 +42,16 @@ export function load(id: string, v?: number) {
     nodes: d.prepare("SELECT node FROM task_nodes WHERE job=?").all(id),
   };
 }
-export function preview(id: string, v: number, p: Journey, restore?: number) {
+export function preview(id: string, v: number, p: Journey, restore?: number, record = false) {
   const current = load(id);
   if (current.version !== v) throw Error("版本已经更新，请刷新后再操作");
   const old = current.plan;
   if (restore !== undefined) p = load(id, restore).plan;
   shape(p, old.city, old.days);
+  const done = current.history.done;
+  const previous = old.dayPlans.flatMap((d) => d.items).slice(0, done);
+  const next = p.dayPlans.flatMap((d) => d.items).slice(0, done);
+  if (JSON.stringify(previous) !== JSON.stringify(next)) throw Error("已完成活动不可覆盖");
   for (const [i, d] of old.dayPlans.entries()) {
     if (p.dayPlans[i].items.length !== d.items.length) throw Error("不允许静默增删活动");
     for (const [j, a] of d.items.entries()) {
@@ -76,14 +86,16 @@ export function preview(id: string, v: number, p: Journey, restore?: number) {
     }
   }
   if (restore !== undefined) return { plan: p, best: 0, trials: [], learned: false, audit: audit(p) };
-  const result = probe(p, !!p.deadline && recallRule());
+  const result = evolution(id).state.paused
+    ? probe(p, !!p.deadline && recallRule())
+    : schedule(p, !!p.deadline && recallRule(), record ? id : undefined);
   return { ...result, audit: audit(result.plan) };
 }
 export function commit(id: string, v: number, p: Journey, restore?: number) {
   const d = db();
   d.exec("BEGIN IMMEDIATE");
   try {
-    const { plan, ...trace } = preview(id, v, p, restore);
+    const { plan, ...trace } = preview(id, v, p, restore, true);
     d.prepare("INSERT INTO trip_versions(id,v,body,trace) VALUES(?,?,?,?)").run(
       id,
       v + 1,
@@ -98,6 +110,7 @@ export function commit(id: string, v: number, p: Journey, restore?: number) {
   return load(id);
 }
 export function reflect() {
+  learn();
   const d = db();
   for (const r of d
     .prepare(
@@ -132,5 +145,27 @@ export function review(id: string, v: number, activate: boolean) {
       .run(activate ? "active" : "disabled", id, v).changes
   )
     throw Error("无可用经验");
+  return load(id);
+}
+
+export function transition(id: string, v: number, event: EventKind, value: number) {
+  const d = db();
+  d.exec("BEGIN IMMEDIATE");
+  try {
+    const current = load(id);
+    if (current.version !== v) throw Error("版本已经更新，请刷新");
+    const trace = advance(id, v + 1, current.plan, event, value);
+    d.prepare("INSERT INTO trip_versions(id,v,body,trace) VALUES(?,?,?,?)").run(
+      id,
+      v + 1,
+      JSON.stringify(current.plan),
+      JSON.stringify(trace)
+    );
+    if (event === "finish" && progress(id).state === "complete") evaluateEvolution(id, current.plan);
+    d.exec("COMMIT");
+  } catch (e) {
+    d.exec("ROLLBACK");
+    throw e;
+  }
   return load(id);
 }

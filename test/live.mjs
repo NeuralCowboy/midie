@@ -11,9 +11,15 @@ if (!baseUrl || !model) throw Error("请设置 MIDIE_URL、MIDIE_MODEL");
 saveSettings({ provider: "openai", baseUrl, model, apiKey: process.env.MIDIE_KEY || "" });
 const request = globalThis.fetch;
 const served = [];
+const usage = [];
+const deep = process.env.MIDIE_MODE !== "single";
 globalThis.fetch = async (...args) => {
   const response = await request(...args);
-  if (response.ok) served.push((await response.clone().json()).model);
+  if (response.ok) {
+    const result = await response.clone().json();
+    served.push(result.model);
+    usage.push(result.usage);
+  }
   return response;
 };
 for (const [city, days] of [
@@ -21,19 +27,24 @@ for (const [city, days] of [
   ["武汉", 3],
   ["上海", 1],
 ]) {
+  if (process.env.MIDIE_CITY && city !== process.env.MIDIE_CITY) continue;
   served.length = 0;
+  usage.length = 0;
   const start = Date.now();
   try {
     const { id } = await generateItinerary({
       city,
       days,
       notes: "喜欢历史文化，不要早于上午九点出发。最后一天16点前到站。",
-      deep: true,
+      deep,
     });
     const r = load(id);
     console.log(
       JSON.stringify({
-        model, served,
+        model,
+        served,
+        deep,
+        usage,
         city,
         days,
         ms: Date.now() - start,
@@ -42,9 +53,24 @@ for (const [city, days] of [
         report: r.audit,
       })
     );
-    if (r.audit.errors.length) process.exitCode = 1;
+    if (
+      ![deep ? 4 : 1, deep ? 5 : 2].includes(served.length) ||
+      served.some((name) => name !== model) ||
+      r.audit.errors.length
+    )
+      process.exitCode = 1;
   } catch (e) {
-    console.log(JSON.stringify({ city, ms: Date.now() - start, error: String(e).slice(0, 100) }));
+    console.log(
+      JSON.stringify({
+        city,
+        model,
+        served,
+        usage,
+        deep,
+        ms: Date.now() - start,
+        error: String(e).slice(0, 100),
+      })
+    );
     process.exitCode = 1;
   }
 }
