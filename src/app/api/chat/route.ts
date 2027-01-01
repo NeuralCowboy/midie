@@ -10,7 +10,12 @@ import { searchImages, searchWeb } from "@/lib/web";
 import { queryTrains } from "@/lib/transport";
 import { resolveTravelDate } from "@/lib/date-guard";
 import { findPhotoSubject } from "@/lib/photo-subject";
-import { detectCities, parseTripDays } from "@/lib/demo-brain";
+import {
+  detectCities,
+  parseTripDays,
+  parseTransport,
+  hasTransportIntent,
+} from "@/lib/demo-brain";
 import { logEvent } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
@@ -365,6 +370,36 @@ export async function POST(req: Request) {
               cards.push(card);
               emit({ t: "card", card });
               logEvent("itinerary_safety_net", { reqId, city: cities[0], days });
+            } catch {
+              /* 兜底失败不阻塞回复 */
+            }
+          }
+        }
+        // 记忆兜底：明确要求记住、模型却没调 remember 时自动落库（回复里「记下了」才有事实支撑）
+        if (!cards.some((c) => c.type === "memory_saved") && /记住|记一下|记下|帮我记|别忘了/.test(message)) {
+          const content = message.replace(/^(请|帮我|麻烦)?(记住|记一下|记下|别忘了)[:：,，]?\s*/, "").slice(0, 200);
+          if (content) {
+            addNote("note", "用户偏好·会话沉淀", content, "chat");
+            const card: Card = { type: "memory_saved", text: content };
+            cards.push(card);
+            emit({ t: "card", card });
+            logEvent("remember_safety_net", { reqId });
+          }
+        }
+        // 车次兜底：明确交通意图 + 解析出两城、模型却没调 query_transport 时自动查 12306
+        if (!cards.some((c) => c.type === "trains") && hasTransportIntent(message)) {
+          const tp = parseTransport(message);
+          if (tp) {
+            try {
+              const before = cards.length;
+              await execTool(
+                { id: "safety_net_t", name: "query_transport", args: { from: tp.from, to: tp.to, mode: tp.mode, ...(tp.date ? { date: tp.date } : {}) } },
+                cards
+              );
+              if (cards.length > before) {
+                for (const c of cards.slice(before)) emit({ t: "card", card: c });
+                logEvent("transport_safety_net", { reqId, from: tp.from, to: tp.to });
+              }
             } catch {
               /* 兜底失败不阻塞回复 */
             }

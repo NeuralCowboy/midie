@@ -17,6 +17,7 @@
 - demo 知识库未命中不再回「已经为你安排好啦」这类无卡套话，改为诚实兜底+能力说明
 - `npm ci` 在非 git 环境（Docker 构建、tarball）会因 prepare 里的 `git config` 失败而崩——改走 `scripts/setup-hooks.mjs`，非 git 环境静默跳过
 - `next start` 与 `output:"standalone"` 不兼容（警告且不读 standalone 产物）；`npm run start/serve` 统一走 `scripts/serve.mjs`（build → 拷入静态资源 → 起 standalone server）
+- 对话再加两道服务端兜底：明确要求「记住 X」而模型没调 remember 工具时自动落库并出卡（回复里说「记下了」才有事实支撑，冒烟实测模型会口头答应却漏调工具）；明确跨城交通意图且解析出两城、模型却没调 query_transport 时自动查 12306 出车次卡
 
 ### 变更
 
