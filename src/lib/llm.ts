@@ -466,6 +466,14 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
         return {
           content: composed + "\n\n（以上来自我的知识库。配置大模型后，我可以讲得更深、答得更自由。）",
         };
+      // 知识库未命中：诚实兜底，不再套「已经为你安排好啦」这类与事实不符的话
+      const uq = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+      return {
+        content:
+          `关于「${uq.slice(0, 30)}」，我的知识库还没覆盖到 🦋\n` +
+          `演示模式主要覆盖：行程编排、六大博物馆深读、12306 实时车次、城市照片。\n` +
+          `换个角度问我试试；配置大模型后，我就能自由回答任何问题。`,
+      };
     }
     return { content: DEMO_TOOL_SUMMARY };
   }
@@ -493,7 +501,24 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
     if (subject) return tc("demo_tc_p", "show_photos", { query: subject, title: `${subject} 实拍` });
     return { content: "想看哪座城或哪个景点的照片？告诉我名字就行 📷" };
   }
-  // 3) 联网检索到了未覆盖城市的资料（chat 路由注入）→ 基于检索结果回答
+  // 3) 行程：识别出城市才编排（全 gazetteer 城市皆可），识别不出追问——不再默认北京
+  if (has("generate_itinerary") && hasPlanIntent(q)) {
+    const cities = detectCities(q);
+    const days = parseTripDays(q) ?? 2;
+    if (!cities.length)
+      return { content: "想去哪座城？告诉我城市名和天数（比如「西安 3 天」），我马上编排 🦋" };
+    return tc("demo_tc_1", "generate_itinerary", { city: cities[0], days, notes: q });
+  }
+  // 4) 博物馆：命中六馆才出卡；提到博物馆但不在六馆 → 走知识库，绝不给错馆
+  if (/博物馆|博物院|文物|展品|展览|museum/i.test(q)) {
+    const slug = matchMuseumSlug(q);
+    if (slug && has("museum_profile")) return tc("demo_tc_2", "museum_profile", { slug });
+  }
+  // 5) 记忆沉淀
+  if (has("remember") && /记住|喜欢|讨厌|不吃|预算/.test(q))
+    return tc("demo_tc_3", "remember", { content: q.slice(0, 100) });
+  // 6) 联网检索到了未覆盖城市的资料（chat 路由注入）→ 基于检索结果回答。
+  //    排在行程/博物馆/记忆之后：明确意图优先走工具，检索摘要只是兜底
   const webSys = messages.find((m) => m.role === "system" && m.content.includes("【联网检索】"));
   if (webSys && !hasPlanIntent(q)) {
     const block = webSys.content.split("【联网检索】")[1] || "";
@@ -510,22 +535,6 @@ async function demoChat(messages: ChatMsg[], tools?: ToolSpec[]): Promise<LlmRes
         `\n\n想让我基于这些排一份行程吗？告诉我天数就好。（演示模式基于检索摘要；配置大模型后可深度定制）`,
     };
   }
-  // 4) 行程：识别出城市才编排（全 gazetteer 城市皆可），识别不出追问——不再默认北京
-  if (has("generate_itinerary") && hasPlanIntent(q)) {
-    const cities = detectCities(q);
-    const days = parseTripDays(q) ?? 2;
-    if (!cities.length)
-      return { content: "想去哪座城？告诉我城市名和天数（比如「西安 3 天」），我马上编排 🦋" };
-    return tc("demo_tc_1", "generate_itinerary", { city: cities[0], days, notes:q });
-  }
-  // 5) 博物馆：命中六馆才出卡；提到博物馆但不在六馆 → 走知识库，绝不给错馆
-  if (/博物馆|博物院|文物|展品|展览|museum/i.test(q)) {
-    const slug = matchMuseumSlug(q);
-    if (slug && has("museum_profile")) return tc("demo_tc_2", "museum_profile", { slug });
-  }
-  // 6) 记忆沉淀
-  if (has("remember") && /记住|喜欢|讨厌|不吃|预算/.test(q))
-    return tc("demo_tc_3", "remember", { content: q.slice(0, 100) });
   // 7) 自我认知/做梦机制 → 直接回答
   if (isSelfQuestion(q)) return { content: demoReply(q) };
   if (/梦|dream|进化/.test(q)) return { content: demoReply(q) };

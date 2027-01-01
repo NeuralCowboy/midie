@@ -10,9 +10,18 @@
 - **Git 钩子**：`.githooks/` pre-commit（typecheck+单测）/ pre-push（+lint），`npm install` 自动配置，零依赖
 - gazetteer 补广州
 
+### 修复
+
+- **CI/demo 模式冒烟红 4 项的根因**：`coverage()` 只数 DB 动态节点、不算代码内静态图谱，导致西安这类已覆盖城市被误判为「未覆盖」——白白联网检索（最长 6s）并注入检索摘要短路 demo 工具调用；现在静态+动态合并计数，已覆盖城市零检索直达
+- demo 意图路由重排：联网检索摘要兜底排到行程/博物馆/记忆意图之后，明确意图优先走工具
+- demo 知识库未命中不再回「已经为你安排好啦」这类无卡套话，改为诚实兜底+能力说明
+- `npm ci` 在非 git 环境（Docker 构建、tarball）会因 prepare 里的 `git config` 失败而崩——改走 `scripts/setup-hooks.mjs`，非 git 环境静默跳过
+- `next start` 与 `output:"standalone"` 不兼容（警告且不读 standalone 产物）；`npm run start/serve` 统一走 `scripts/serve.mjs`（build → 拷入静态资源 → 起 standalone server）
+
 ### 变更
 
 - **对话页渲染性能**：SSE delta 用 rAF 合并渲染（高频事件不再逐条 setState）；`MdText` 解析结果 useMemo 缓存；历史消息行 `React.memo` 化——流式期间历史消息零重渲染
+- git 钩子自带 node 发现（PATH → node-portable 回退），node 不在系统 PATH 的机器上钩子也能真正生效
 - 单元测试增至 44 例；`_hooks.mjs` 解析钩子加候选链（.ts/.tsx/index.ts）与指向性报错
 
 ## [0.2.0] - 2026-12-28

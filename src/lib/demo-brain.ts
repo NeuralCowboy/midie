@@ -16,7 +16,10 @@ export function composeMuseumSummary(toolContent: string): string {
     return (
       `${m.name}的卡片在上面 ✨\n` +
       `· 看点：${m.highlights.slice(0, 3).join("、")}\n` +
-      `· 不容错过：${m.relics.slice(0, 2).map((r) => r.name).join("、")}\n` +
+      `· 不容错过：${m.relics
+        .slice(0, 2)
+        .map((r) => r.name)
+        .join("、")}\n` +
       `想把它排进行程的话，告诉我城市和天数就好。`
     );
   return "上面是这座博物馆的深度卡片 ✨ 文物故事、推荐路线和实用提示都在里面。想把它排进行程，告诉我城市和天数就好。";
@@ -146,7 +149,13 @@ export function composeKbAnswer(kb: string): string {
       const tip = body.match(/^提示：(.+)$/m)?.[1];
       if (tip) out.push("· 贴士：" + tip.split("；")[0]);
     } else if (block.startsWith("【记忆")) {
-      out.push("· " + block.replace(/^【记忆·[^】]*】/, "").replace(/\s+/g, " ").slice(0, 60));
+      out.push(
+        "· " +
+          block
+            .replace(/^【记忆·[^】]*】/, "")
+            .replace(/\s+/g, " ")
+            .slice(0, 60)
+      );
     }
   }
   return out.join("\n");

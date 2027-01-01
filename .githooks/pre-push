@@ -1,11 +1,12 @@
 #!/bin/sh
 # pre-push：完整本地防线——lint + typecheck + 单元测试（端到端冒烟留给 CI，需要服务在跑）
-if ! command -v node >/dev/null 2>&1; then
-  echo "[midie pre-push] 跳过：PATH 里没有 node"
+. "$(dirname "$0")/_node.sh"
+if ! midie_npm_available; then
+  echo "[midie pre-push] 跳过：找不到 node/npm（PATH 与 node-portable 均无）"
   exit 0
 fi
 echo "[midie pre-push] lint + typecheck + unit tests..."
-npm run --silent lint || { echo "[midie pre-push] ✗ lint 未过"; exit 1; }
-npm run --silent typecheck >/dev/null 2>&1 || { echo "[midie pre-push] ✗ typecheck 未过"; exit 1; }
-npm test --silent >/dev/null 2>&1 || { echo "[midie pre-push] ✗ 单元测试未过"; exit 1; }
+$MIDIE_NPM run --silent lint || { echo "[midie pre-push] ✗ lint 未过"; exit 1; }
+$MIDIE_NPM run --silent typecheck >/dev/null 2>&1 || { echo "[midie pre-push] ✗ typecheck 未过"; exit 1; }
+$MIDIE_NPM test --silent >/dev/null 2>&1 || { echo "[midie pre-push] ✗ 单元测试未过"; exit 1; }
 exit 0

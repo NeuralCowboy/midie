@@ -3,19 +3,22 @@
  * 检索网上资料 → 写入记忆笔记 → 喂给图谱 Workflow 生成新节点 → 返回摘要供回答引用。
  */
 import { getDb } from "./db";
+import { ATLAS_NODES } from "./atlas-data";
 import { GAZETTEER } from "./atlas-map";
 import { searchWeb } from "./web";
 import { addNote } from "./memory";
 import { runAtlasWorkflow } from "./atlas-store";
 
-/** 该城市已有多少博物馆/景点/文物节点 */
+/** 该城市已有多少博物馆/景点/文物节点（静态图谱 + 动态 DB，两者都要算——只算 DB 会把已覆盖城市误判为未覆盖） */
 function coverage(cityId: string): number {
+  const gaz = GAZETTEER.find((g) => g.id === cityId);
+  const staticN = gaz ? ATLAS_NODES.filter((n) => n.city === gaz.name).length : 0;
   const r = getDb()
     .prepare(
       "SELECT COUNT(*) AS c FROM atlas_nodes WHERE (city=? OR city=?) AND type IN ('museum','spot','relic')"
     )
     .get(cityId, "city-" + cityId) as { c: number };
-  return r.c;
+  return staticN + r.c;
 }
 
 /** 从检索文本中提炼实体名（博物馆/名胜后缀 + 虚词过滤） */
@@ -36,6 +39,11 @@ function extractEntities(text: string): string[] {
     if (!out.includes(name)) out.push(name);
   }
   return out;
+}
+
+/** 该城市图谱覆盖是否已足够（>=3 个博物馆/景点/文物节点）：足够则无需联网补全 */
+export function isCityCovered(cityId: string): boolean {
+  return coverage(cityId) >= 3;
 }
 
 /**

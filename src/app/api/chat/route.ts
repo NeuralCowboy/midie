@@ -5,11 +5,12 @@ import { addNote, buildInjectedContext, searchKnowledge } from "@/lib/memory";
 import { MUSEUMS, getMuseum } from "@/lib/museum-data";
 import { generateItinerary } from "@/lib/planner";
 import { GAZETTEER } from "@/lib/atlas-map";
-import { enrichCityCached } from "@/lib/web-kb";
+import { enrichCityCached, isCityCovered } from "@/lib/web-kb";
 import { searchImages, searchWeb } from "@/lib/web";
 import { queryTrains } from "@/lib/transport";
 import { resolveTravelDate } from "@/lib/date-guard";
 import { findPhotoSubject } from "@/lib/photo-subject";
+import { detectCities, parseTripDays } from "@/lib/demo-brain";
 import { logEvent } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
@@ -261,9 +262,10 @@ export async function POST(req: Request) {
 
         const cards: Card[] = [];
         // 联网知识补全：问到未覆盖的城市 → 检索 → 入知识库 + 图谱（6s 限时 + 30 分钟缓存，失败不阻塞）
+        // 已覆盖城市（静态+动态图谱足够）零检索直达，也不发误导性状态行
         const hitCity = GAZETTEER.find((g) => message.includes(g.name));
         let webNote = "";
-        if (hitCity) {
+        if (hitCity && !isCityCovered(hitCity.id)) {
           emit({ t: "status", text: `正在检索${hitCity.name}的最新资料…` });
           try {
             const snippets = await Promise.race([
@@ -350,6 +352,22 @@ export async function POST(req: Request) {
             const card: Card = { type: "museum", museum: m };
             cards.push(card);
             emit({ t: "card", card });
+          }
+        }
+        // 行程卡兜底：明确规划意图 + 识别出城市、模型却没调工具时自动编排（真实模型偶发漏调工具）
+        if (!cards.some((c) => c.type === "itinerary") && /规划|行程|安排|玩法|几天|玩几天/.test(message)) {
+          const cities = detectCities(message);
+          if (cities.length) {
+            try {
+              const days = parseTripDays(message) ?? 2;
+              const { id, itinerary } = await generateItinerary({ city: cities[0], days });
+              const card: Card = { type: "itinerary", id, itinerary };
+              cards.push(card);
+              emit({ t: "card", card });
+              logEvent("itinerary_safety_net", { reqId, city: cities[0], days });
+            } catch {
+              /* 兜底失败不阻塞回复 */
+            }
           }
         }
         // 图谱生长 Workflow：后台异步跑（LLM 富化不阻塞对话回复）
